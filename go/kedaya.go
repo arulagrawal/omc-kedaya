@@ -231,6 +231,32 @@ func (a account) deleteKey(id int64) error {
 	return a.do("DELETE", "/api/v1/keys/"+strconv.FormatInt(id, 10), nil, nil)
 }
 
+// usageStats is Kedaya's billed usage for one key over an inclusive date range.
+type usageStats struct {
+	TotalActualCost float64 `json:"total_actual_cost"`
+}
+
+// spentOn is what one key actually billed on the Kedaya calendar day holding
+// now. Kedaya leaves usage_1d at 0 on the key even after billed requests, so
+// read the daily bill from usage stats.
+func (a account) spentOn(keyID int64, now time.Time) (float64, error) {
+	loc, err := time.LoadLocation(kedayaZone)
+	if err != nil {
+		return 0, err
+	}
+	day := now.In(loc).Format("2006-01-02")
+	q := url.Values{
+		"api_key_id": {strconv.FormatInt(keyID, 10)},
+		"start_date": {day},
+		"end_date":   {day},
+	}
+	var s usageStats
+	if err := a.do("GET", "/api/v1/usage/stats?"+q.Encode(), nil, &s); err != nil {
+		return 0, err
+	}
+	return s.TotalActualCost, nil
+}
+
 // usageRow is one request as Kedaya billed it.
 type usageRow struct {
 	ID                  int64     `json:"id"`

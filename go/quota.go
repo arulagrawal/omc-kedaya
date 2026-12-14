@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
@@ -40,6 +41,10 @@ func quotaFetch(req pluginapi.QuotaFetchRequest) (pluginapi.QuotaFetchResponse, 
 	if err != nil {
 		return pluginapi.QuotaFetchResponse{}, pluginabi.NewError("upstream_error", err.Error(), 502)
 	}
+	spent, err := a.spentOn(c.KeyID, time.Now())
+	if err != nil {
+		return pluginapi.QuotaFetchResponse{}, pluginabi.NewError("upstream_error", err.Error(), 502)
+	}
 	rate := 0.0
 	if cat, err := readCatalog(a, false); err == nil {
 		rate = cat.Groups[k.GroupID].RateMultiplier
@@ -47,7 +52,7 @@ func quotaFetch(req pluginapi.QuotaFetchRequest) (pluginapi.QuotaFetchResponse, 
 	return pluginapi.QuotaFetchResponse{
 		Subscription: &pluginapi.QuotaSubscription{Plan: fmt.Sprintf("group %s (%gx)", c.GroupName, rate)},
 		Summary: []pluginapi.QuotaMetric{
-			{Key: "spent_today_cny", Label: "Spent today", Value: k.Usage1d, Format: "currency", Currency: "CNY"},
+			{Key: "spent_today_cny", Label: "Spent today", Value: spent, Format: "currency", Currency: "CNY"},
 			{Key: "rate_multiplier", Label: "Group rate", Value: rate, Unit: "x"},
 		},
 		Groups: []pluginapi.QuotaGroup{},
