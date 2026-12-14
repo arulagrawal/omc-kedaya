@@ -89,7 +89,7 @@ func prepare(ctx context.Context, req pluginapi.ExecutorRequest) (plan, error) {
 	}
 	key, ready := sessionKey(lane, group, time.Now())
 	if !ready {
-		return plan{}, pluginabi.NewError("group_unavailable", "No ready Kedaya binding for this group. Check groups and sync prices.", http.StatusServiceUnavailable)
+		return plan{}, pluginabi.NewError("group_unavailable", "No ready Kedaya binding for this group. Check groups and retry.", http.StatusServiceUnavailable)
 	}
 	lane.GroupID, lane.KeyID, lane.Secret = group, key.ID, key.Secret
 	format := strings.TrimSpace(req.Format)

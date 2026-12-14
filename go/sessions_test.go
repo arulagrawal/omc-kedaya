@@ -27,7 +27,7 @@ func sessionFixture(t *testing.T) (credential, catalog, pluginState) {
 	}
 	remember(l)
 	t.Cleanup(func() { forgetLane(l.Model) })
-	publishRoutes(l, cat, defaults(), st, nil, "")
+	publishRoutes(l, cat, nil, "")
 	return l, cat, st
 }
 func TestForecastBreakEven(t *testing.T) {
@@ -64,23 +64,25 @@ func TestRouteThroughExecutorAndFailover(t *testing.T) {
 	}
 	check("one", 53)
 	cat.Health = map[int64]groupHealth{10: health("healthy", .99), 53: health("healthy", .2)}
-	publishRoutes(l, cat, defaults(), st, nil, "")
+	publishRoutes(l, cat, nil, "")
 	check("two", 10)
 	check("one", 53)
 	cat.Health = map[int64]groupHealth{10: health("healthy", .99), 53: health("down", .2)}
-	publishRoutes(l, cat, defaults(), st, nil, "")
+	publishRoutes(l, cat, nil, "")
 	check("one", 10)
+	// A stale OMC price must not strand running sessions or stop new ones.
 	delete(st.PricedModels, groupModel(10, l.Model))
-	publishRoutes(l, cat, defaults(), st, nil, "")
-	if _, ok := sessionKey(l, 10, time.Now()); ok {
-		t.Fatal("accepted stale price")
+	publishRoutes(l, cat, nil, "")
+	check("one", 10)
+	if _, ok := sessionKey(l, 10, time.Now()); !ok {
+		t.Fatal("stale price killed a ready group")
 	}
-	if chooseSession(l, pluginapi.ModelRouteRequest{}, time.Now()) != 0 {
-		t.Fatal("no ready group should fail closed")
+	if chooseSession(l, pluginapi.ModelRouteRequest{}, time.Now()) != 10 {
+		t.Fatal("stale price stopped routing new sessions")
 	}
 }
 func TestSessionExpiryAndConcurrency(t *testing.T) {
-	l, c, st := sessionFixture(t)
+	l, c, _ := sessionFixture(t)
 	now := time.Now()
 	req := pluginapi.ModelRouteRequest{Headers: http.Header{"X-Session-Id": {"session-one"}}}
 	var wg sync.WaitGroup
@@ -96,7 +98,7 @@ func TestSessionExpiryAndConcurrency(t *testing.T) {
 		t.Fatalf("%d pins", count)
 	}
 	c.Health = map[int64]groupHealth{10: health("healthy", .98), 53: health("healthy", .1)}
-	publishRoutes(l, c, defaults(), st, nil, "")
+	publishRoutes(l, c, nil, "")
 	if chooseSession(l, req, now.Add(31*time.Minute)) != 10 {
 		t.Fatal("expired pin survived")
 	}

@@ -376,7 +376,7 @@ async function refresh() {
   }
   const sessionMode = state.auto_move && state.naming === 'routed';
   $('routing-note').textContent = sessionMode && lanes.some(l => l.session_routing != null || l.routing_error)
-    ? 'After price sync, Kedaya picks a group for each new session. Later turns stay on that group to reuse its cache.' : '';
+    ? 'Kedaya picks a group for each new session. Later turns stay on that group to reuse its cache. Stale prices affect OMC cost tracking, not routing.' : '';
   $('welcome').hidden = lanes.length > 0;
   $('tools').hidden = $('lane-table').hidden = !lanes.length;
   $('lanes').replaceChildren();
@@ -396,7 +396,7 @@ async function refresh() {
     if (l.session_routing) {
       group.append(element('small', l.recommended_group > 0 ? `New sessions · recommended #${l.recommended_group}` : 'No recommendation for new sessions'));
     } else if (sessionMode && l.session_routing === false && !l.routing_error) {
-      group.append(element('small', l.price_synced ? 'Session routing pending. Use Check groups now to retry.' : 'Sync prices to enable session routing.', 'warn'));
+      group.append(element('small', l.price_synced ? 'Session routing pending. Use Check groups now to retry.' : 'Session routing needs a verified key. Use Check groups now to retry.', 'warn'));
     }
     if (l.routing_error) group.append(element('small', `${l.routing_error} · Use Check groups now to retry.`, 'bad'));
     const edit = element('button', l.allowed_groups ? `${l.allowed_groups.length} allowed · Edit` : 'All groups · Edit', 'group-edit');

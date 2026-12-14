@@ -9,7 +9,7 @@ Built against CPA v8.1.25 (SDK schema 13) and stock OMC v0.4.30. No OMC changes.
 - **Account.** Sign in on the plugin page (OMC → Plugins → Kedaya) with a `uak_` personal key that has key write enabled. The plugin uses it only for `/api/v1/*`.
 - **Groups.** Click an active model or **Choose groups** before adding it. Select one group to pin the model. Select several to restrict automatic routing. **Allow all groups** includes future groups.
 - **Keys.** The existing key stays as the model default. With routed naming and auto move enabled, price sync and monitor checks can create one inference key per eligible group per model. Check your key quota before upgrading. Removing a model deletes its managed keys.
-- **Sessions.** New sessions choose the lowest forecast cost among usable, allowed groups with a key and a current OMC price. Later turns keep that group until expiry, exclusion, failure or loss of eligibility. The plugin does not replay failed requests.
+- **Sessions.** New sessions choose the lowest forecast cost among usable, allowed groups with a verified key. Later turns keep that group until expiry, exclusion, failure or loss of eligibility. The plugin does not replay failed requests. A stale OMC price affects cost accounting there, not routing.
 - **Execution.** Requests go to Kedaya in the client's own protocol (`/v1/messages`, `/v1/responses`, `/v1/chat/completions`, `/v1beta`), streaming or not.
 - **Pricing.** OMC price = Kedaya per-token price × group multiplier ÷ `fx_cny_per_usd` (one Kedaya dollar costs one CNY). Long-context intervals and peak windows become OMC tiers. **Sync prices to OMC** writes them with your OMC session, after asking OMC to re-read CPA's model list.
 
@@ -28,7 +28,7 @@ Measured on this box (`docs/decisions.tsv`, `docs/evidence/`): after a move from
 
 ## Session costs and upgrades
 
-After upgrading, review **Allowed groups**, then choose **Sync prices to OMC**. Use **Check groups now** to refresh health and retry missing keys. Existing prices can activate routing during the next monitor check. Stable naming or `auto_move: false` uses the model default.
+After upgrading, review **Allowed groups**, then choose **Sync prices to OMC** to correct OMC cost tracking. Use **Check groups now** to refresh health and retry missing keys. Routing keeps working when prices drift; new groups get keys only once their price is synced. Stable naming or `auto_move: false` uses the model default.
 
 The forecast adds one cold turn to the estimated cost of later turns. Each turn costs `multiplier × (prompt × (hit × read + (1 − hit) × miss) + output × output_price)`. A cold turn has zero hits. Anthropic misses use the cache write price when available. Other misses use input pricing. The calculation applies peak multipliers and long-context tiers.
 

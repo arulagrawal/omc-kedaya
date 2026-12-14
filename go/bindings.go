@@ -135,7 +135,7 @@ func provision(model string, cat catalog) error {
 		}
 	}
 	if autoMoveEffective(cfg) {
-		defer func() { publishRoutes(l, cat, cfg, st, invalid, strings.Join(problems, ", ")) }()
+		defer func() { publishRoutes(l, cat, invalid, strings.Join(problems, ", ")) }()
 		for _, c := range cat.candidates(model) {
 			id := c.Group.ID
 			if !l.AllowedGroups.allows(id) || l.keyFor(id).ID != 0 || movePriceGap(cat, l, id, cfg, st) != "" {
@@ -161,8 +161,7 @@ func provision(model string, cat catalog) error {
 // During CPA model discovery, restore saved routes without creating keys or
 // saving auth from inside a host callback. Either auth file can load first.
 func restoreRoutes(l credential) {
-	cfg := getConfig()
-	if !autoMoveEffective(cfg) {
+	if !autoMoveEffective(getConfig()) {
 		return
 	}
 	routing.Lock()
@@ -175,15 +174,11 @@ func restoreRoutes(l credential) {
 	if !ok {
 		return
 	}
-	st := loadState()
-	if len(st.PricedModels) == 0 {
-		return
-	}
 	cat, err := readCatalog(a, false)
 	if err != nil {
 		return
 	}
-	publishRoutes(l, cat, cfg, st, nil, "")
+	publishRoutes(l, cat, nil, "")
 }
 
 func refreshModelBindings(model string) {

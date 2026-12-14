@@ -62,7 +62,6 @@ type routeSnapshot struct {
 	cat     catalog
 	ready   map[int64]int64
 	problem string
-	fx      float64
 }
 type modelSessions struct {
 	routeSnapshot
@@ -78,12 +77,16 @@ var routing = struct {
 }{models: map[string]*modelSessions{}}
 
 func forgetSessions(model string) { routing.Lock(); delete(routing.models, model); routing.Unlock() }
-func publishRoutes(l credential, cat catalog, cfg config, st pluginState, invalid map[int64]bool, problem string) {
-	snap := routeSnapshot{cat: cat, ready: map[int64]int64{}, problem: problem, fx: cfg.FXCNYPerUSD}
+
+// publishRoutes records which groups can carry traffic right now: every
+// allowed group whose key is present and verified. OMC price freshness is not
+// part of readiness, so a stale price never strands running sessions.
+func publishRoutes(l credential, cat catalog, invalid map[int64]bool, problem string) {
+	snap := routeSnapshot{cat: cat, ready: map[int64]int64{}, problem: problem}
 	for _, c := range cat.candidates(l.Model) {
 		id := c.Group.ID
 		b := l.keyFor(id)
-		if b.ID > 0 && !invalid[id] && l.AllowedGroups.allows(id) && movePriceGap(cat, l, id, cfg, st) == "" {
+		if b.ID > 0 && !invalid[id] && l.AllowedGroups.allows(id) {
 			snap.ready[id] = b.ID
 		}
 	}
@@ -149,9 +152,6 @@ func chooseSession(l credential, req pluginapi.ModelRouteRequest, now time.Time)
 	if s == nil {
 		return l.GroupID
 	}
-	if s.fx != cfg.FXCNYPerUSD {
-		return 0
-	}
 	s.expire(now, cfg)
 	p, exists := s.pins[id]
 	if !exists || !s.eligible(l, p.group, now) {
@@ -186,9 +186,6 @@ func sessionKey(l credential, id int64, now time.Time) (binding, bool) {
 	if !autoMoveEffective(cfg) || s == nil {
 		return l.keyFor(id), id == l.GroupID
 	}
-	if s.fx != cfg.FXCNYPerUSD {
-		return binding{}, false
-	}
 	return l.keyFor(id), s.eligible(l, id, now)
 }
 func coolDown(l credential) {
@@ -204,7 +201,7 @@ func routingDetails(l credential, options []groupOption, now time.Time) (bool, i
 	routing.Lock()
 	defer routing.Unlock()
 	s := routing.models[l.Model]
-	if s == nil || !autoMoveEffective(cfg) || s.fx != cfg.FXCNYPerUSD {
+	if s == nil || !autoMoveEffective(cfg) {
 		return false, 0, 0, ""
 	}
 	s.expire(now, cfg)
@@ -233,7 +230,7 @@ func routingDetails(l credential, options []groupOption, now time.Time) (bool, i
 		case now.Before(s.retry[o.ID]):
 			q.Reason = "Retrying after an upstream failure"
 		case !q.Ready:
-			q.Reason = "Needs a current price and verified key"
+			q.Reason = "Needs a verified key"
 		}
 		o.Forecast = &q
 	}
