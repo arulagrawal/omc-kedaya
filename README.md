@@ -58,4 +58,5 @@ Copy `omc-kedaya.so` into CPA's plugin directory and enable it under `plugins.co
 - Use the plugin to change groups. Changes made directly on Kedaya can affect billing before the next monitor check.
 - Requests already in flight when a key moves are billed at the new group's rate but recorded under the old group's name. The window is the length of one request.
 - Not live-tested: peak windows (no Kedaya group has one today), a prompt exactly at a long-context boundary, Gemini, and the remote-move-then-failed-save path (unit logic and the reconcile half are proven).
+- Request size is bounded by CPA's `server.max-request-body-bytes` (unlimited by default) and available memory. The plugin adds no lower cap, so image-heavy conversations pass through at full size.
 - Gemini protocol forwarding and peak-hour tiers are covered by unit tests only. No live Gemini group was healthy and no group has peak pricing enabled today.

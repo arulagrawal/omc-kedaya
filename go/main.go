@@ -28,12 +28,32 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"net/http"
 	"unsafe"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 )
 
 func main() {}
+
+// maxPluginRequestBytes is the largest RPC payload C.GoBytes can copy, since
+// it takes a C.int. CPA's server.max-request-body-bytes owns the HTTP size
+// limit; the plugin must not reject a request CPA accepted.
+const maxPluginRequestBytes = math.MaxInt32
+
+// callError validates the C ABI arguments before the request is copied.
+func callError(hasMethod, hasRequest bool, requestLen uint64) *pluginabi.Error {
+	switch {
+	case !hasMethod:
+		return pluginabi.NewError("invalid_request", "invalid method", http.StatusBadRequest)
+	case requestLen > 0 && !hasRequest:
+		return pluginabi.NewError("invalid_request", "missing request payload", http.StatusBadRequest)
+	case requestLen > maxPluginRequestBytes:
+		return pluginabi.NewError("request_too_large", fmt.Sprintf("plugin request is %d bytes; the limit is %d bytes", requestLen, maxPluginRequestBytes), http.StatusRequestEntityTooLarge)
+	}
+	return nil
+}
 
 //export cliproxy_plugin_init
 func cliproxy_plugin_init(host *C.cliproxy_host_api, plugin *C.cliproxy_plugin_api) C.int {
@@ -61,8 +81,8 @@ func cliproxyPluginCall(method *C.char, request *C.uint8_t, requestLen C.size_t,
 			rc = 1
 		}
 	}()
-	if method == nil || requestLen > 64<<20 {
-		writeResponse(response, errorEnvelope("invalid_request", "invalid method or request size", 400))
+	if e := callError(method != nil, request != nil, uint64(requestLen)); e != nil {
+		writeResponse(response, marshalEnvelope(pluginabi.Envelope{OK: false, Error: e}))
 		return 1
 	}
 	var input []byte
