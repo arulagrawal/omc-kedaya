@@ -45,18 +45,19 @@ const env = Object.fromEntries(fs.readFileSync('/run/stack.env', 'utf8').trim().
       }
       console.log('signed in as', await frame.textContent('#who'));
     } else if (verb === 'add') {
+      await frame.click('nav [data-view="browse"]');
       await frame.waitForSelector('#catalog tr', { timeout: 60000 });
       await frame.fill('#filter', arg);
       await frame.check(`#catalog input[value="${arg}"]`);
       await frame.click('#add');
-      await frame.waitForSelector(`#lanes td:text-is("${arg}")`, { timeout: 120000 });
+      await frame.waitForSelector(`#lanes .model:text-is("${arg}")`, { timeout: 120000 });
       console.log('added', arg);
     } else if (verb === 'sync') {
       const lanes = await frame.$$eval('#lanes tr', (r) => r.length);
       const before = ((await logText()).match(/priced /g) || []).length;
       await frame.click('#sync');
       await waitLog(/priced /g, before + lanes);
-      await frame.waitForFunction(() => [...document.querySelectorAll('#lanes td')].every((td) => td.textContent !== 'needs sync'), null, { timeout: 30000 });
+      await frame.waitForFunction(() => !document.querySelector('#lanes .warn.price'), null, { timeout: 30000 });
       console.log('synced', lanes, 'lanes');
     } else if (verb === 'check') {
       const before = ((await logText()).match(/: (MOVE|stay) /g) || []).length;
@@ -64,7 +65,7 @@ const env = Object.fromEntries(fs.readFileSync('/run/stack.env', 'utf8').trim().
       await waitLog(/: (MOVE|stay) /g, before + 1);
       await page.waitForTimeout(1500);
     } else if (verb === 'move') {
-      const row = frame.locator('#lanes tr', { has: frame.locator(`td:text-is("${arg}")`) });
+      const row = frame.locator('#lanes tr', { has: frame.locator(`.model:text-is("${arg}")`) });
       await row.locator('button', { hasText: 'Move to best' }).click();
       await waitLog(new RegExp('moved ' + arg.replace(/[.]/g, '\\.')));
       await page.waitForTimeout(1500);

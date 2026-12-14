@@ -1,61 +1,456 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kedaya</title>
+<style id="theme-defaults">
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f7f8fa, #121414);
+  --surface: light-dark(#fff, #1b1d1d);
+  --fg: light-dark(#191b1d, #f1f2f2);
+  --fg-2: light-dark(#41464e, #c2c5c7);
+  --muted: light-dark(#60656d, #a1a4a6);
+  --border: light-dark(#e5e7eb, #2b2d2d);
+  --border-soft: var(--border);
+  --primary: var(--fg);
+  --primary-on: var(--bg);
+  --primary-hover: color-mix(in srgb, var(--primary) 88%, var(--bg));
+  --accent: light-dark(#006dae, #43bcff);
+  --success: light-dark(#08774b, #60d9a4);
+  --warn: light-dark(#975400, #f2bf68);
+  --danger: light-dark(#bd3030, #ff9090);
+  --thread-field: color-mix(in srgb, var(--fg) 5%, transparent);
+  --hover: color-mix(in srgb, var(--fg) 10%, transparent);
+  --selected-inset: light-dark(#fff, #424445);
+  --shadow-edge: 0 0 0 1px var(--border);
+  --shadow-well: inset 0 0 0 1px var(--border);
+  --shadow-control: 0 0 0 1px var(--border);
+  --shadow-selected: 0 1px 3px #0002;
+  --shadow-primary: none;
+  --shadow-focus: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --font-ui: system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
+  --text-caption: 12px;
+  --text-body: 13px;
+  --text-title: 16px;
+  --text-heading: 20px;
+  --text-figure: 24px;
+  --leading-normal: 1.5;
+  --leading-tight: 1.25;
+}
+</style>
 <style>
-  body { font: 14px/1.45 system-ui, sans-serif; margin: 20px; color: #1f2328; background: #fff; }
-  @media (prefers-color-scheme: dark) { body { color: #e6edf3; background: #0d1117; } table td, table th { border-color: #30363d !important; } }
-  h1 { font-size: 18px; margin: 0 0 12px; } h2 { font-size: 15px; margin: 22px 0 8px; }
-  table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #d0d7de; font-variant-numeric: tabular-nums; }
-  button { font: inherit; padding: 4px 10px; cursor: pointer; } input[type=text], input[type=password] { font: inherit; padding: 4px 6px; width: 340px; }
-  .muted { opacity: .65; } .bad { color: #cf222e; } .ok { color: #1a7f37; } .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  #log { white-space: pre-wrap; font: 12px ui-monospace, monospace; max-height: 260px; overflow: auto; }
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; padding: 20px 16px; background: var(--bg); color: var(--fg); font: var(--text-body)/var(--leading-normal) var(--font-ui); font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+h1, h2, p { margin: 0 }
+h1 { font-size: var(--text-heading) }
+h2 { font-size: var(--text-title); font-weight: 600 }
+small, .muted, th, p { font-size: var(--text-caption); color: var(--muted) }
+small { display: block; margin-top: 3px }
+code, .value, #lanes td:first-child small { font-family: var(--font-mono) }
+a { color: var(--accent) }
+button, input, select { font: inherit; color: inherit; border: 0; border-radius: var(--radius-md); padding: 6px 12px; min-width: 0; max-width: 100%; background: var(--thread-field); box-shadow: var(--shadow-well) }
+button, select { cursor: pointer; background: color-mix(in srgb, var(--fg) 6%, transparent); font-weight: 500; box-shadow: var(--shadow-control) }
+button:where(:hover:enabled), select:hover { background: var(--hover) }
+option { background: var(--surface); color: var(--fg) }
+button:disabled { opacity: .5; cursor: default }
+:focus-visible { outline: 2px solid transparent; box-shadow: var(--shadow-focus) !important }
+.primary { background: var(--primary); color: var(--primary-on); box-shadow: var(--shadow-primary); font-weight: 600 }
+.primary:hover:enabled { background: var(--primary-hover) }
+.row, nav, .bar, footer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.bar, footer { justify-content: space-between; gap: 12px }
+nav { padding: 2px; gap: 2px; background: var(--thread-field); box-shadow: var(--shadow-well); border-radius: var(--radius-md) }
+nav button { background: transparent; color: var(--fg-2); box-shadow: none; padding: 4px 12px; border-radius: var(--radius-sm) }
+nav button:hover { background: var(--hover) }
+nav [aria-pressed=true] { background: var(--selected-inset); color: var(--fg); box-shadow: var(--shadow-selected) }
+#selected[aria-pressed=true] { color: var(--accent); box-shadow: 0 0 0 1px currentColor }
+.panel, .stats > div { background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-edge); overflow: hidden }
+.panel, .stats { margin-top: 16px }
+body:has(#browse:not([hidden])) .stats { display: none }
+.stats { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px }
+.stats > div { padding: 14px 16px; color: var(--muted); font-size: var(--text-caption) }
+.value { display: block; font-size: var(--text-figure); line-height: var(--leading-tight); margin-top: 5px; color: var(--fg) }
+.panel > .bar, footer, .pad { padding: 14px 16px }
+footer { border-top: 1px solid var(--border) }
+.badge { display: inline-block; padding: 2px 6px; border-radius: var(--radius-sm); font-size: var(--text-caption); background: color-mix(in srgb, currentColor 10%, transparent) }
+.ok { color: var(--success) } .warn { color: var(--warn) } .bad { color: var(--danger) }
+.empty { text-align: center; padding: 46px 16px; border-top: 1px solid var(--border) }
+.empty p { margin: 5px auto 18px; max-width: 410px }
+.empty svg { color: var(--muted); margin-bottom: 10px }
+#signin { max-width: 490px; margin: 7vh auto; padding: 24px }
+#signin p { margin: 8px 0 18px }
+#uak, #filter { flex: 1 1 190px }
+#notice { margin-top: 12px; white-space: pre-line }
+#notice:empty { display: none }
+table { width: 100%; border-collapse: collapse }
+th, td { padding: 12px 16px; text-align: left; border-top: 1px solid var(--border-soft); overflow-wrap: anywhere }
+th { font-weight: 500; padding-block: 9px }
+td:first-child { font-weight: 600 }
+tbody tr:hover { background: var(--hover) }
+.actions { justify-content: flex-end }
+.actions button { white-space: nowrap; padding: 5px 9px }
+#catalog tr { cursor: pointer; scroll-margin-bottom: 120px }
+#catalog input { scroll-margin-bottom: 120px }
+#catalog tr:has(:checked) { background: color-mix(in srgb,var(--accent) 8%,transparent) }
+#catalog label { display: flex; align-items: center; gap: 12px; cursor: pointer }
+input[type=checkbox] { width: 16px; height: 16px; flex: none; accent-color: var(--accent); background: revert; box-shadow: none; padding: 0; margin: 0; cursor: pointer }
+#picker footer { position: sticky; bottom: 0; background: var(--surface); border-radius: 0 0 var(--radius-lg) var(--radius-lg) }
+#picker { overflow: clip }
+@media (max-height: 360px) { #picker footer { position: static } }
+#log { white-space: pre-wrap; font: var(--text-caption)/1.7 var(--font-mono); max-height: 320px; overflow: auto }
+@media (max-width: 900px) {
+  body { padding: 12px }
+  .stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px }
+  .stats > div { padding: 12px }
+  .value { font-size: var(--text-heading) }
+  thead { display: none }
+  table, tbody { display: block }
+  tr { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; padding: 14px; border-top: 1px solid var(--border) }
+  td { display: block; padding: 0; border: none; font-size: var(--text-caption) }
+  td:first-child { width: 100%; font-size: var(--text-body) }
+  td[data-label]::before { content: attr(data-label) ' '; color: var(--muted) }
+  nav button { padding: 6px 8px }
+  footer, .panel > .bar { padding: 12px }
+}
+@media (max-width: 560px) {
+  #filter { flex-basis: 100% }
+  #picker .bar { gap: 7px }
+  #picker select { flex: 1 1 40%; width: 0 }
+  #picker footer { gap: 8px }
+  #picker footer .row { width: 100%; justify-content: flex-end }
+  #range { margin-right: auto }
+  #picker button, #picker select { padding: 6px 8px }
+  #catalog td:nth-child(2) { width: 100% }
+}
 </style>
 </head>
 <body>
-<h1>Kedaya</h1>
-<div id="signin" hidden>
-  <p>Paste a personal key (<code>uak_…</code>) from <a href="https://kedaya.ai/profile" target="_blank" rel="noreferrer">kedaya.ai/profile</a>. Enable key write so lanes can be created and moved.</p>
-  <div class="row"><input id="uak" type="password" placeholder="uak_…" autocomplete="off"><button id="signin-go">Sign in</button></div>
-</div>
+<form class="panel" id="signin" hidden>
+  <h1>Connect your Kedaya account</h1>
+  <p>Create a personal key at <a href="https://kedaya.ai/profile" target="_blank" rel="noreferrer">kedaya.ai/profile</a>. Enable key write so Kedaya can add models and move them between groups.</p>
+  <div class="row"><input id="uak" type="password" aria-label="Personal key" placeholder="uak_…" autocomplete="off" required><button class="primary" id="signin-go">Sign in</button></div>
+</form>
 <div id="main" hidden>
-  <div class="row"><span id="who"></span><span id="balance" class="muted"></span><span id="mode" class="muted"></span></div>
-  <h2>Lanes</h2>
-  <table><thead><tr><th>Model</th><th>Client uses</th><th>Usage and price under</th><th>Group</th><th>Rate</th><th>Health</th><th>Group cache</th><th>Since</th><th>Price</th><th></th></tr></thead><tbody id="lanes"></tbody></table>
-  <div class="row" style="margin-top:10px">
-    <button id="sync">Sync prices to OMC</button>
-    <button id="check">Check groups now</button>
-    <span id="sync-state" class="muted"></span>
+  <header class="bar">
+    <nav aria-label="Kedaya">
+      <button data-view="active" aria-pressed="true">Active models</button>
+      <button data-view="browse" aria-pressed="false">Add models</button>
+      <button data-view="activity" aria-pressed="false">Activity</button>
+    </nav>
+    <span class="muted" id="who"></span>
+  </header>
+  <div class="stats">
+    <div>Balance<span class="value" id="balance"></span><small id="fx"></small></div>
+    <div>Active models<span class="value" id="count"></span><small id="health"></small></div>
+    <div>Prices synced<span class="value" id="prices"></span><small id="sync-state"></small></div>
+    <div>Routing<span class="value" id="mode"></span><small id="auto"></small></div>
   </div>
-  <h2>Add models</h2>
-  <div class="row"><input id="filter" type="text" placeholder="filter models"><button id="add">Add selected</button></div>
-  <table><thead><tr><th></th><th>Model</th><th>Cheapest usable group</th><th>Rate</th><th>Group cache</th><th>Groups</th></tr></thead><tbody id="catalog"></tbody></table>
-  <h2>Recent group moves</h2>
-  <table><thead><tr><th>When</th><th>Model</th><th>From</th><th>To</th><th>Why</th></tr></thead><tbody id="moves"></tbody></table>
 </div>
-<h2>Log</h2>
-<div id="log" class="muted"></div>
+<div id="notice" role="status">Loading Kedaya…</div>
+<section id="active" class="panel" hidden>
+  <div class="bar"><h2>Active models</h2><div class="row" id="tools">
+    <button id="check">Check groups now</button><button id="sync">Sync prices to OMC</button>
+    <button class="primary" data-view="browse">+ Add models</button>
+  </div></div>
+  <div class="empty" id="welcome">
+    <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>
+    <h2>Choose your first model</h2><p>Kedaya picks the cheapest usable group for each model. You can review the group and rate before adding it.</p>
+    <button class="primary" data-view="browse">+ Add models</button>
+  </div>
+  <table id="lane-table"><thead><tr><th>Model / client ID</th><th>Group</th><th>Rate</th><th>Cache</th><th>Health</th><th>Price</th><th></th></tr></thead><tbody id="lanes"></tbody></table>
+</section>
+<section id="browse" hidden>
+  <div class="panel" id="picker">
+    <div class="bar">
+      <input id="filter" type="search" aria-label="Search models" placeholder="Search models or groups…">
+      <select id="family" aria-label="Model family"></select>
+      <select id="sort" aria-label="Sort models"><option value="name">Model name</option><option value="cost">Lowest estimated cost</option><option value="cache">Highest cache rate</option></select>
+      <button id="selected" aria-pressed="false">Selected only</button>
+    </div>
+    <table id="options"><thead><tr><th>Model</th><th>Cheapest usable group</th><th>Rate</th><th>Cache</th><th>Groups</th></tr></thead><tbody id="catalog"></tbody></table>
+    <div id="no-results" class="empty" hidden></div>
+    <footer>
+      <div class="row"><span id="range" class="muted" aria-live="polite"></span><button id="prev">Previous</button><button id="next">Next</button></div>
+      <div class="row"><button id="clear">Clear selection</button><button class="primary" id="add">Add selected</button></div>
+    </footer>
+  </div>
+</section>
+<section id="activity" hidden>
+  <div class="panel"><h2 class="pad">Recent group moves</h2>
+    <p id="no-moves" class="pad">No group moves yet.</p>
+    <table id="history"><thead><tr><th>Model</th><th>When</th><th>Group change</th><th>Reason</th></tr></thead><tbody id="moves"></tbody></table>
+  </div>
+  <div class="panel pad"><h2>Session log</h2><div id="log" class="muted"></div><p id="no-log">Actions from this session will appear here.</p></div>
+</section>
 <script>
+// OMC's shell carries the mode. The console above it owns the live CSS variables.
+function followAppearance() {
+  const hosts = [];
+  for (const host of new Set([window.parent, window.top])) {
+    if (host === window) continue;
+    try { hosts.push(host.document); } catch { /* A cross-origin host cannot share styles. */ }
+  }
+  if (!hosts.length) return;
+
+  const root = document.documentElement;
+  const defaults = document.getElementById('theme-defaults').sheet.cssRules[0].style;
+  const tokens = Array.from(defaults).filter(name => name.startsWith('--'));
+  const aliases = { '--fg-2': '--fg2', '--primary-on': '--primary-ink' };
+  const sharedFonts = new Set();
+  function sync() {
+    const mode = hosts.map(doc => doc.documentElement.dataset)
+      .map(data => data.theme || data.themeMode).find(value => value === 'light' || value === 'dark');
+    root.style.colorScheme = mode || 'light dark';
+    const styles = hosts.map(doc => doc.defaultView.getComputedStyle(doc.documentElement)).reverse();
+    for (const name of tokens) {
+      let value = '';
+      for (const style of styles) {
+        value = style.getPropertyValue(name).trim();
+        if (!value && aliases[name]) value = style.getPropertyValue(aliases[name]).trim();
+        if (value) break;
+      }
+      if (value) root.style.setProperty(name, value);
+      else root.style.removeProperty(name);
+    }
+    // OMC registers library fonts on its own document. A font stack alone cannot load them here.
+    const stack = root.style.getPropertyValue('--font-ui') + ',' + root.style.getPropertyValue('--font-mono');
+    const faces = new Set();
+    for (const doc of hosts) {
+      for (const face of doc.fonts) {
+        if (face.family.startsWith('omc-font-') && stack.includes(face.family)) faces.add(face);
+      }
+    }
+    for (const face of sharedFonts) {
+      if (!faces.has(face)) { document.fonts.delete(face); sharedFonts.delete(face); }
+    }
+    for (const face of faces) {
+      if (!sharedFonts.has(face)) { document.fonts.add(face); sharedFonts.add(face); }
+    }
+  }
+  const observer = new MutationObserver(sync);
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  function connect() {
+    for (const doc of hosts) {
+      observer.observe(doc.documentElement, { attributeFilter: ['data-theme', 'data-theme-mode', 'class', 'style', 'data-font-platform'] });
+      observer.observe(doc.head, { childList: true, subtree: true, characterData: true });
+      doc.head.addEventListener('load', sync, true);
+    }
+    system.addEventListener('change', sync);
+    sync();
+  }
+  window.addEventListener('pagehide', () => {
+    observer.disconnect();
+    for (const doc of hosts) doc.head.removeEventListener('load', sync, true);
+    system.removeEventListener('change', sync);
+  });
+  window.addEventListener('pageshow', event => { if (event.persisted) connect(); });
+  connect();
+}
+followAppearance();
+
 // OMC re-bases this path to its authenticated plugin host, which also tells
 // the page where OMC's own API is: the prefix before /plugin-host.
 const MGMT = "/v0/management/kedaya";
 const OMC_API = MGMT.includes("/plugin-host/") ? MGMT.split("/plugin-host/")[0] : null;
-const $ = (id) => document.getElementById(id);
-const log = (msg) => { $("log").textContent = new Date().toLocaleTimeString() + "  " + msg + "\n" + $("log").textContent; };
-const pct = (v) => v == null ? "" : (100 * v).toFixed(0) + "%";
-// Every value on this page comes from Kedaya or CPA, so it is set as text,
-// never parsed as HTML: the page runs with the OMC session.
+
+const $ = id => document.getElementById(id);
+const pct = v => v == null ? '—' : (100 * v).toFixed(0) + '%';
+const multiplier = rate => `${Number(rate.toPrecision(6))}×`;
+function log(message) {
+  $('no-log').hidden = true;
+  $('log').prepend(new Date().toLocaleTimeString() + '  ' + message + '\n');
+}
+function notice(message, error = false) {
+  $('notice').textContent = message;
+  $('notice').classList.toggle('bad', error);
+}
+function element(tag, text, cls = '') {
+  const node = document.createElement(tag);
+  node.className = cls;
+  node.textContent = text;
+  return node;
+}
 function row(cells) {
-  const tr = document.createElement("tr");
-  for (const c of cells) {
-    const td = document.createElement("td");
-    if (c instanceof Node) td.append(c);
-    else if (c && typeof c === "object") { if (c.code) { const code = document.createElement("code"); code.textContent = c.code; td.append(code); } else td.textContent = c.text; if (c.cls) td.className = c.cls; }
-    else td.textContent = c == null ? "" : String(c);
+  const tr = document.createElement('tr');
+  for (const value of cells) {
+    const td = document.createElement('td');
+    td.append(value ?? '—');
     tr.append(td);
   }
   return tr;
+}
+function pair(title, detail) {
+  const box = element('div', title);
+  box.append(element('small', detail));
+  return box;
+}
+function show(view) {
+  for (const button of document.querySelectorAll('nav button')) {
+    const current = button.dataset.view === view;
+    button.setAttribute('aria-pressed', current);
+    $(button.dataset.view).hidden = !current;
+  }
+  if (view === 'browse') {
+    $('filter').focus();
+    if (!catalog) loadCatalog();
+  }
+}
+for (const button of document.querySelectorAll('[data-view]')) {
+  button.onclick = () => { notice(''); show(button.dataset.view); };
+}
+
+let state, catalog, loadingCatalog = false;
+const selected = new Set();
+let page = 0;
+const pageSize = 10;
+
+async function refresh() {
+  state = await call('GET', MGMT + '/state');
+  $('signin').hidden = state.signed_in;
+  $('main').hidden = !state.signed_in;
+  if (!state.signed_in) { show(null); return; }
+  if ($('active').hidden && $('browse').hidden && $('activity').hidden) show('active');
+  const lanes = state.lanes || [];
+  const synced = lanes.filter(l => l.price_synced).length;
+  const healthy = lanes.filter(l => l.health === 'healthy').length;
+  $('who').textContent = state.email;
+  $('balance').textContent = state.balance_cny == null ? 'Unavailable' : `¥${state.balance_cny.toFixed(2)}`;
+  const usd = state.balance_cny == null ? '' : `≈ $${(state.balance_cny / state.fx_cny_per_usd).toFixed(2)} · `;
+  $('fx').textContent = usd + `${state.fx_cny_per_usd} CNY/USD`;
+  $('count').textContent = lanes.length;
+  $('health').textContent = !lanes.length ? 'No models added' : healthy === lanes.length ? 'All groups healthy' : `${healthy} of ${lanes.length} on healthy groups`;
+  $('prices').textContent = `${synced} / ${lanes.length}`;
+  $('sync-state').textContent = state.prices_synced && !state.prices_synced.startsWith('0001') ? new Date(state.prices_synced).toLocaleString() : 'Never synced';
+  $('mode').textContent = state.naming === 'routed' ? 'Routed' : 'Stable';
+  $('auto').textContent = `Auto move ${state.auto_move ? 'on' : 'off'}`;
+  $('welcome').hidden = lanes.length > 0;
+  $('tools').hidden = $('lane-table').hidden = !lanes.length;
+  $('lanes').replaceChildren();
+  for (const l of lanes) {
+    selected.delete(l.model);
+    const client = state.naming === 'routed' ? 'kedaya/' + l.model : l.published;
+    const model = pair('', client);
+    model.prepend(element('span', l.model, 'model'));
+    if (l.published !== client) model.append(element('small', `Usage & pricing: ${l.published}`));
+    const group = pair(`${l.group_id} ${l.group_name}`, `Since ${new Date(l.bound_at).toLocaleString()}`);
+    const health = element('span', l.health || 'Unknown', 'badge ' + (l.health === 'healthy' ? 'ok' : l.health === 'critical' ? 'bad' : 'warn'));
+    const price = element('span', l.price_synced ? 'Synced' : 'Needs sync', l.price_synced ? 'badge price ok' : 'badge price warn');
+    const actions = element('div', '', 'row actions');
+    const move = element('button', 'Move to best');
+    move.onclick = () => act('Checking groups…', async () => {
+      const r = await call('POST', MGMT + '/move', { model: l.model });
+      if (!r.moved) return `${l.model}: ${r.reason}`;
+      log(`moved ${l.model} to group ${r.group_id} (${r.published})`);
+      if (state.naming === 'stable') await syncPrices();
+      return `Moved ${l.model} to group ${r.group_id}.`;
+    });
+    const remove = element('button', 'Remove', 'bad');
+    remove.onclick = () => {
+      if (remove.textContent === 'Remove') {
+        remove.textContent = 'Confirm removal';
+        remove.onblur = () => { remove.textContent = 'Remove'; };
+        return;
+      }
+      act('Removing model…', async () => {
+        const result = await call('POST', MGMT + '/lanes', { remove: [l.model] });
+        if (result[l.model] !== 'removed') throw new Error(result[l.model]);
+        return `Removed ${l.model}.`;
+      });
+    };
+    actions.append(move, remove);
+    const tr = row([model, group, multiplier(l.rate), pct(l.group_cache_rate), health, price, actions]);
+    tr.cells[2].dataset.label = 'Rate';
+    tr.cells[3].dataset.label = 'Cache';
+    $('lanes').append(tr);
+  }
+  const moves = (state.moves || []).slice(-20).reverse();
+  $('history').hidden = !moves.length;
+  $('no-moves').hidden = moves.length > 0;
+  $('moves').replaceChildren(...moves.map(m => row([m.model, new Date(m.at).toLocaleString(), `${m.from_group} → ${m.to_group}`, (m.automatic ? 'Auto: ' : '') + m.reason])));
+  if (catalog) renderCatalog();
+}
+
+function family(model) {
+  return model.split('/').pop().split(/[-_.:]/)[0].toLowerCase();
+}
+async function loadCatalog() {
+  if (loadingCatalog) return;
+  loadingCatalog = true;
+  $('options').hidden = true;
+  $('no-results').hidden = false;
+  $('no-results').textContent = 'Loading models…';
+  $('picker').querySelector('footer').hidden = true;
+  try {
+    catalog = await call('GET', MGMT + '/catalog') || [];
+    const families = [...new Set(catalog.map(c => family(c.model)))].sort();
+    $('family').replaceChildren(new Option('All families', ''), ...families.map(f => new Option(f, f)));
+    renderCatalog();
+  } catch (e) {
+    const retry = element('button', 'Try again');
+    retry.onclick = loadCatalog;
+    $('no-results').replaceChildren(element('p', e.message, 'bad'), retry);
+  } finally { loadingCatalog = false; }
+}
+function updateSelection() {
+  $('add').textContent = `Add selected (${selected.size})`;
+  $('add').disabled = $('clear').disabled = !selected.size;
+  $('selected').disabled = !selected.size && $('selected').getAttribute('aria-pressed') !== 'true';
+}
+function renderCatalog() {
+  if (!catalog) return;
+  const have = new Set((state.lanes || []).map(l => l.model));
+  const query = $('filter').value.trim().toLowerCase();
+  const onlySelected = $('selected').getAttribute('aria-pressed') === 'true';
+  $('filter').disabled = $('family').disabled = onlySelected;
+  const results = catalog.filter(c => {
+    if (have.has(c.model)) return false;
+    if (onlySelected) return selected.has(c.model);
+    if ($('family').value && family(c.model) !== $('family').value) return false;
+    return `${c.model} ${c.group_id} ${c.group_name}`.toLowerCase().includes(query);
+  });
+  if (!onlySelected && query) {
+    const exact = results.findIndex(c => c.model.toLowerCase() === query);
+    if (exact > 0) results.unshift(...results.splice(exact, 1));
+  }
+  if ($('sort').value === 'cost') results.sort((a,b) => a.cost_per_typical_request - b.cost_per_typical_request);
+  if ($('sort').value === 'cache') results.sort((a,b) => b.cache_rate - a.cache_rate);
+  page = Math.max(0, Math.min(page, Math.ceil(results.length / pageSize) - 1));
+  const start = page * pageSize;
+  const end = Math.min(start + pageSize, results.length);
+  $('range').textContent = results.length ? `${start + 1}–${end} of ${results.length}` : '0 results';
+  $('prev').disabled = page === 0;
+  $('next').disabled = end === results.length;
+  $('picker').querySelector('footer').hidden = false;
+  $('options').hidden = !results.length;
+  $('no-results').hidden = results.length > 0;
+  $('no-results').textContent = onlySelected && !selected.size ? 'No models selected.' : query || $('family').value || onlySelected ? 'No matches. Try another search or filter.' : 'No more models available to add.';
+  $('catalog').replaceChildren();
+  for (const c of results.slice(start, end)) {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.value = c.model;
+    box.checked = selected.has(c.model);
+    box.onchange = () => {
+      if (box.checked) selected.add(c.model); else selected.delete(c.model);
+      if (onlySelected) renderCatalog(); else updateSelection();
+    };
+    const label = element('label', c.model);
+    label.prepend(box);
+    const group = pair(`${c.group_id} ${c.group_name}`, `≈ ¥${c.cost_per_typical_request.toPrecision(3)} per typical request`);
+    const tr = row([label, group, multiplier(c.rate), pct(c.cache_rate), c.usable_groups]);
+    tr.cells[2].dataset.label = 'Rate';
+    tr.cells[3].dataset.label = 'Cache';
+    tr.cells[4].dataset.label = 'Groups';
+    tr.onclick = event => { if (!event.target.closest('label,input')) box.click(); };
+    $('catalog').append(tr);
+  }
+  updateSelection();
 }
 
 async function call(method, path, body) {
@@ -66,55 +461,13 @@ async function call(method, path, body) {
   return data;
 }
 
-let state = null, catalog = [];
-
-async function refresh() {
-  state = await call("GET", MGMT + "/state");
-  $("signin").hidden = state.signed_in; $("main").hidden = !state.signed_in;
-  if (!state.signed_in) return;
-  $("who").textContent = state.email;
-  $("balance").textContent = state.balance_cny != null ? `balance ¥${state.balance_cny.toFixed(2)} ≈ $${(state.balance_cny / state.fx_cny_per_usd).toFixed(2)}` : "";
-  $("mode").textContent = `naming ${state.naming} · ${state.fx_cny_per_usd} CNY/USD · auto move ${state.auto_move ? "on" : "off"}`;
-  const lanes = $("lanes"); lanes.innerHTML = "";
-  for (const l of state.lanes || []) {
-    const client = state.naming === "routed" ? "kedaya/" + l.model : l.published;
-    const tr = row([l.model, { code: client }, { code: l.published }, `${l.group_id} ${l.group_name}`, `${l.rate}x`, l.health || "?", pct(l.group_cache_rate),
-      { text: new Date(l.bound_at).toLocaleString(), cls: "muted" }, { text: l.price_synced ? "synced" : "needs sync", cls: l.price_synced ? "ok" : "bad" }, ""]);
-    const move = document.createElement("button"); move.textContent = "Move to best";
-    move.onclick = () => act(async () => { const r = await call("POST", MGMT + "/move", { model: l.model }); if (!r.moved) { log(`${l.model}: ${r.reason}`); return; } log(`moved ${l.model} to group ${r.group_id} (${r.published})`); if (state.naming === "stable") await syncPrices(); });
-    const remove = document.createElement("button"); remove.textContent = "Remove";
-    remove.onclick = () => act(async () => { log(JSON.stringify(await call("POST", MGMT + "/lanes", { remove: [l.model] }))); });
-    tr.lastChild.append(move, " ", remove);
-    lanes.append(tr);
-  }
-  $("sync-state").textContent = state.prices_synced && !state.prices_synced.startsWith("0001") ? "prices last synced " + new Date(state.prices_synced).toLocaleString() : "prices never synced";
-  const moves = $("moves"); moves.innerHTML = "";
-  for (const m of (state.moves || []).slice().reverse().slice(0, 20)) {
-    moves.append(row([new Date(m.at).toLocaleString(), m.model, m.from_group, m.to_group, (m.automatic ? "auto: " : "") + m.reason]));
-  }
-}
-
-async function loadCatalog() {
-  catalog = await call("GET", MGMT + "/catalog");
-  renderCatalog();
-}
-
-function renderCatalog() {
-  const have = new Set((state && state.lanes || []).map((l) => l.model));
-  const q = $("filter").value.trim().toLowerCase();
-  const body = $("catalog"); body.innerHTML = "";
-  for (const c of catalog.filter((c) => !q || c.model.toLowerCase().includes(q)).slice(0, 200)) {
-    const box = document.createElement("input");
-    box.type = "checkbox"; box.setAttribute("value", c.model); box.checked = box.disabled = have.has(c.model);
-    body.append(row([box, c.model, `${c.group_id} ${c.group_name}`, `${c.rate}x`, pct(c.cache_rate), c.usable_groups]));
-  }
-}
 
 // syncPrices writes each lane's price into OMC as a custom price, then prices
 // requests OMC recorded before that price existed.
 async function syncPrices() {
   if (!OMC_API) throw new Error("open this page inside OMC to sync prices");
   const { prices } = await call("GET", MGMT + "/prices");
+  if (!prices?.length) throw new Error('No prices available to sync.');
   // OMC only prices models in its copy of CPA's catalog. A discovery sweep
   // makes it re-read the catalog, which takes a few seconds to land.
   try { await call("POST", OMC_API + "/instances/default/discover"); } catch (e) { log("OMC discovery: " + e.message); }
@@ -135,23 +488,77 @@ async function syncPrices() {
     } catch (e) { log(`could not price ${p.model}: ${e.message}`); }
   }
   await call("POST", MGMT + "/prices/synced", { models: synced });
+  const count = Object.keys(synced).length;
+  if (count !== prices.length) throw new Error(`Synced ${count} of ${prices.length} prices. See Activity for errors.`);
+  return `Synced ${count} prices to OMC.`;
 }
 
-async function act(fn) {
-  try { await fn(); } catch (e) { log("error: " + e.message); }
-  try { await refresh(); renderCatalog(); } catch (e) { log("error: " + e.message); }
+
+async function act(progress, fn) {
+  const controls = document.querySelectorAll('form, #main, section');
+  if ($('main').inert) return;
+  for (const area of controls) area.inert = true;
+  notice(progress);
+  $('notice').scrollIntoView({block: 'nearest'});
+  try {
+    const message = await fn();
+    notice(message);
+    log(message);
+  } catch (e) {
+    notice(e.message, true);
+    log('error: ' + e.message);
+  }
+  try { await refresh(); } catch (e) { notice('Could not refresh models. ' + e.message, true); }
+  finally { for (const area of controls) area.inert = false; }
 }
 
-$("signin-go").onclick = () => act(async () => { const r = await call("POST", MGMT + "/signin", { personal_key: $("uak").value.trim() }); $("uak").value = ""; log("signed in as " + r.email); await loadCatalog(); });
-$("add").onclick = () => act(async () => {
-  const add = [...document.querySelectorAll("#catalog input:checked:not(:disabled)")].map((i) => i.value);
-  if (!add.length) return;
-  log(JSON.stringify(await call("POST", MGMT + "/lanes", { add })));
+$('signin').onsubmit = event => {
+  event.preventDefault();
+  act('Signing in…', async () => {
+    const result = await call('POST', MGMT + '/signin', { personal_key: $('uak').value.trim() });
+    $('uak').value = '';
+    return `Signed in as ${result.email}.`;
+  });
+};
+function firstPage() { page = 0; renderCatalog(); }
+$('filter').oninput = firstPage;
+$('family').onchange = $('sort').onchange = firstPage;
+function reviewSelection(enabled) {
+  $('selected').setAttribute('aria-pressed', enabled);
+  $('selected').textContent = enabled ? 'Show all' : 'Selected only';
+  firstPage();
+}
+$('selected').onclick = () => reviewSelection($('selected').getAttribute('aria-pressed') !== 'true');
+$('clear').onclick = () => { selected.clear(); reviewSelection(false); };
+function turnPage(delta) {
+  page += delta;
+  renderCatalog();
+  $('picker').scrollIntoView({block: 'start'});
+}
+$('prev').onclick = () => turnPage(-1);
+$('next').onclick = () => turnPage(1);
+$('add').onclick = () => act('Adding models…', async () => {
+  const add = [...selected];
+  const result = await call('POST', MGMT + '/lanes', { add });
+  const failures = [];
+  for (const model of add) {
+    if (result[model]?.startsWith('on group ')) selected.delete(model);
+    else failures.push(`${model}: ${result[model] || 'Could not add model'}`);
+  }
+  $('filter').value = $('family').value = '';
+  reviewSelection(failures.length > 0);
+  if (failures.length) throw new Error(failures.join('\n'));
+  show('active');
+  return `Added ${add.length} ${add.length === 1 ? 'model' : 'models'}. Sync prices to start tracking costs in OMC.`;
 });
-$("sync").onclick = () => act(syncPrices);
-$("check").onclick = () => act(async () => { for (const d of await call("POST", MGMT + "/monitor", { apply: state.auto_move })) log(`${d.model}: ${d.move ? "MOVE" : "stay"} — ${d.reason}`); if (state.naming === "stable") await syncPrices(); });
-$("filter").oninput = renderCatalog;
-act(async () => { await refresh(); if (state.signed_in) await loadCatalog(); }).then(() => { document.body.dataset.ready = "1"; });
+$('sync').onclick = () => act('Syncing prices to OMC…', syncPrices);
+$('check').onclick = () => act('Checking groups…', async () => {
+  const decisions = await call('POST', MGMT + '/monitor', { apply: state.auto_move }) || [];
+  for (const d of decisions) log(`${d.model}: ${d.move ? 'MOVE' : 'stay'} — ${d.reason}`);
+  if (state.naming === 'stable') await syncPrices();
+  return 'Group check complete. See Activity for details.';
+});
+refresh().then(() => notice('')).catch(e => notice(e.message, true)).finally(() => { document.body.dataset.ready = '1'; });
 </script>
 </body>
 </html>
