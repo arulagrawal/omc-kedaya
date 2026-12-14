@@ -77,3 +77,46 @@ test('allowed groups apply to new and active models and survive failed saves', a
   assert.deepEqual(writes[3], { model, from_group: 10, to_group: 10, all: true });
   assert.deepEqual(errors, []);
 });
+
+test('session forecasts explain routing without changing the model default', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 375, height: 680 } });
+  page.setDefaultTimeout(4000);
+  const groups = [
+    { id: 10, name: 'Base', session_cost: .4, sessions: 1, ready: false, reason: 'Waiting for sync' },
+    { id: 53, name: 'Fast', session_cost: .2, sessions: 2, ready: true, recommended: true,
+      estimated_hit: .82, samples: 14, cold_cost: .11, warm_cost: .03 },
+  ].map(g => ({ ...g, turns: 4, usable: true, rate: .5, cost_per_typical_request: .1 }));
+  const lane = { model: 'alpha', group_id: 10, group_name: 'Base', rate: .5, published: 'alpha',
+    sessions: 3, session_routing: true, recommended_group: 53, price_synced: true };
+  const state = { signed_in: true, naming: 'routed', auto_move: true, lanes: [lane,
+    { ...lane, model: 'beta', sessions: 1, session_routing: false, recommended_group: 0, routing_error: 'Provisioning failed' }] };
+  await page.route('**/*', route => {
+    const path = new URL(route.request().url()).pathname.split('/').pop();
+    if (!path) return route.fulfill({ contentType: 'text/html', body: readFileSync(join(__dirname, '../go/page.html'), 'utf8') });
+    if (path === 'state') return route.fulfill({ json: state });
+    if (path === 'groups') return route.fulfill({ json: groups });
+    return route.abort();
+  });
+  await page.goto('https://omc.test/');
+  await page.getByRole('button', { name: 'alpha' }).click();
+  assert.match(await page.innerText('#auto'), /4 active sessions/);
+  assert.match(await page.innerText('#lanes'), /3 active sessions\s+New sessions · recommended #53/);
+  assert.match(await page.innerText('#lanes'), /Provisioning failed · Use Check groups now/);
+  await page.getByLabel('Fast #53').waitFor();
+  const details = await page.innerText('#choices');
+  assert.match(details, /Waiting for sync/);
+  assert.match(details, /Recommended for new sessions/);
+  assert.match(details, /¥0.2 \/ 4 turns · 50% less than model default · 2 active sessions/);
+  assert.match(details, /Cold ¥0.11 · Warm ¥0.03 · 82% estimated cache hit · 14 warm samples/);
+  assert.match(await page.innerText('#group-status'), /Stays on Base/);
+  await page.getByLabel('Base #10').uncheck();
+  assert.match(await page.innerText('#group-status'), /Moves to Fast/);
+  assert.equal(await page.locator('#choices').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+  await page.click('#cancel-groups');
+  groups[0].turns = 8;
+  await page.getByRole('button', { name: 'alpha' }).click();
+  await page.getByLabel('Fast #53').waitFor();
+  assert.doesNotMatch(await page.innerText('#choices'), /less than/);
+});

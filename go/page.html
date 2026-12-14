@@ -114,6 +114,11 @@ dialog header, dialog footer { flex: none }
 #choices label:has(:checked) { background: color-mix(in srgb, var(--accent) 6%, transparent) }
 #choices label > div { flex: 1; min-width: 0 }
 #choices small { color: var(--fg-2) }
+#choices .forecast { margin-top: 7px; font-weight: 600 }
+#choices .recommended { color: var(--accent) }
+#choices label:not(:has(:checked)) .recommended { display: none }
+#routing-note { margin: 0 16px 14px }
+#routing-note:empty { display: none }
 #group-status { width: 100%; font-size: var(--text-caption) }
 #group-status.bad { color: var(--danger) }
 #groups footer .row { margin-left: auto }
@@ -183,7 +188,8 @@ dialog header, dialog footer { flex: none }
     <h2>Choose your first model</h2><p>Kedaya picks the cheapest usable group for each model. You can review the group and rate before adding it.</p>
     <button class="primary" data-view="browse">+ Add models</button>
   </div>
-  <table id="lane-table"><thead><tr><th>Model / client ID</th><th>Group</th><th>Rate</th><th>Cache</th><th>Health</th><th>Price</th><th></th></tr></thead><tbody id="lanes"></tbody></table>
+  <p id="routing-note"></p>
+  <table id="lane-table"><thead><tr><th>Model / client ID</th><th>Model default</th><th>Rate</th><th>Cache</th><th>Health</th><th>Price</th><th></th></tr></thead><tbody id="lanes"></tbody></table>
 </section>
 <section id="browse" hidden>
   <div class="panel" id="picker">
@@ -293,6 +299,8 @@ const MGMT = "/v0/management/kedaya";
 const OMC_API = MGMT.includes("/plugin-host/") ? MGMT.split("/plugin-host/")[0] : null;
 
 const $ = id => document.getElementById(id);
+const activeSessions = n => `${n} active session${n === 1 ? '' : 's'}`;
+const yuan = cost => `¥${Number(cost.toPrecision(3))}`;
 const pct = v => v == null ? '—' : (100 * v).toFixed(0) + '%';
 const multiplier = rate => `${Number(rate.toPrecision(6))}×`;
 function log(message) {
@@ -363,6 +371,12 @@ async function refresh() {
   $('sync-state').textContent = state.prices_synced && !state.prices_synced.startsWith('0001') ? new Date(state.prices_synced).toLocaleString() : 'Never synced';
   $('mode').textContent = state.naming === 'routed' ? 'Routed' : 'Stable';
   $('auto').textContent = `Auto move ${state.auto_move ? 'on' : 'off'}`;
+  if (lanes.length && lanes.every(l => l.sessions != null)) {
+    $('auto').append(` · ${activeSessions(lanes.reduce((total, l) => total + l.sessions, 0))}`);
+  }
+  const sessionMode = state.auto_move && state.naming === 'routed';
+  $('routing-note').textContent = sessionMode && lanes.some(l => l.session_routing != null || l.routing_error)
+    ? 'After price sync, Kedaya picks a group for each new session. Later turns stay on that group to reuse its cache.' : '';
   $('welcome').hidden = lanes.length > 0;
   $('tools').hidden = $('lane-table').hidden = !lanes.length;
   $('lanes').replaceChildren();
@@ -376,7 +390,15 @@ async function refresh() {
     title.setAttribute('aria-haspopup', 'dialog');
     model.prepend(title);
     if (l.published !== client) model.append(element('small', `Usage & pricing: ${l.published}`));
-    const group = pair(`${l.group_id} ${l.group_name}`, `Since ${new Date(l.bound_at).toLocaleString()}`);
+    const group = element('div', `${l.group_id} ${l.group_name}`);
+    if (l.bound_at) group.append(element('small', `Since ${new Date(l.bound_at).toLocaleString()}`));
+    if (l.sessions != null) group.append(element('small', activeSessions(l.sessions)));
+    if (l.session_routing) {
+      group.append(element('small', l.recommended_group > 0 ? `New sessions · recommended #${l.recommended_group}` : 'No recommendation for new sessions'));
+    } else if (sessionMode && l.session_routing === false && !l.routing_error) {
+      group.append(element('small', l.price_synced ? 'Session routing pending. Use Check groups now to retry.' : 'Sync prices to enable session routing.', 'warn'));
+    }
+    if (l.routing_error) group.append(element('small', `${l.routing_error} · Use Check groups now to retry.`, 'bad'));
     const edit = element('button', l.allowed_groups ? `${l.allowed_groups.length} allowed · Edit` : 'All groups · Edit', 'group-edit');
     edit.onclick = title.onclick;
     group.append(edit);
@@ -407,6 +429,7 @@ async function refresh() {
     };
     actions.append(move, remove);
     const tr = row([model, group, multiplier(l.rate), pct(l.group_cache_rate), health, price, actions]);
+    tr.cells[1].dataset.label = 'Model default';
     tr.cells[2].dataset.label = 'Rate';
     tr.cells[3].dataset.label = 'Cache';
     $('lanes').append(tr);
@@ -508,6 +531,27 @@ $('cancel-groups').onclick = () => groupDialog.close();
 let groupRequest;
 groupDialog.onclose = () => { if (!groupDialog.open) groupRequest = null; };
 
+function sessionDetails(detail, g, current) {
+  const forecast = [];
+  if (g.session_cost != null) {
+    const horizon = g.turns > 0 ? `${g.turns} turn${g.turns === 1 ? '' : 's'}` : 'session';
+    forecast.push(`≈ ${yuan(g.session_cost)} / ${horizon}`);
+    if (g.recommended && current?.session_cost > g.session_cost && g.turns > 0 && current.turns === g.turns) {
+      const savings = Math.round(100 * (1 - g.session_cost / current.session_cost));
+      if (savings > 0) forecast.push(`${savings}% less than model default`);
+    }
+  }
+  if (g.sessions != null) forecast.push(activeSessions(g.sessions));
+  if (forecast.length) detail.append(element('div', forecast.join(' · '), 'forecast'));
+  const inputs = [];
+  if (g.cold_cost != null) inputs.push(`Cold ${yuan(g.cold_cost)}`);
+  if (g.warm_cost != null) inputs.push(`Warm ${yuan(g.warm_cost)}`);
+  if (g.estimated_hit != null) inputs.push(`${pct(g.estimated_hit)} estimated cache hit`);
+  if (g.samples != null) inputs.push(`${g.samples} warm sample${g.samples === 1 ? '' : 's'}`);
+  if (inputs.length) detail.append(element('small', inputs.join(' · ')));
+  if (g.reason) detail.append(element('small', g.reason));
+}
+
 async function editGroups(model, lane) {
   const save = $('save-groups');
   const all = $('all-groups');
@@ -534,6 +578,7 @@ async function editGroups(model, lane) {
   for (const id of previous || []) {
     if (!known.has(id)) options.push({id, name: 'Unavailable', usable: false});
   }
+  const current = options.find(g => g.id === lane?.group_id);
   const chosen = new Set(previous || known);
   const boxes = new Map();
   function preview() {
@@ -546,6 +591,7 @@ async function editGroups(model, lane) {
     else if (keep) status.textContent = `Stays on ${lane.group_name} (#${lane.group_id}).`;
     else if (!best) status.textContent = 'No selected group is usable right now. Choose another group.';
     else status.textContent = `${lane ? 'Moves to' : 'Starts on'} ${best.name} (#${best.id}) · ${multiplier(best.rate)} · ≈ ¥${best.cost_per_typical_request.toPrecision(3)} per typical request`;
+    if (!save.disabled) status.prepend(`${chosen.size} selected · Model default · `);
     save.textContent = lane ? (keep || !best ? 'Save changes' : 'Save and move') : 'Use selection';
     return best;
   }
@@ -565,9 +611,12 @@ async function editGroups(model, lane) {
     const title = element('div', '', 'row');
     title.append(element('strong', g.name), element('span', `#${g.id}`, 'muted'));
     if (g.rate != null) title.append(element('span', multiplier(g.rate), 'badge'));
-    if (g.id === lane?.group_id) title.append(element('span', 'Current', 'badge ok'));
+    if (g === current) title.append(element('span', 'Model default', 'badge'));
+    if (g.recommended) title.append(element('span', 'Recommended for new sessions', 'badge recommended'));
+    if (g.ready != null) title.append(element('span', g.ready ? 'Ready' : 'Not ready', g.ready ? 'badge ok' : 'badge warn'));
     if (!g.usable) title.append(element('span', 'Unavailable', 'badge warn'));
     detail.append(title);
+    sessionDetails(detail, g, current);
     if (g.description) detail.append(element('small', g.description));
     if (g.rate != null) detail.append(element('small', `${g.health || 'Health unknown'} · ${pct(g.cache_rate)} cache · ≈ ¥${g.cost_per_typical_request.toPrecision(3)} per typical request`));
     label.append(box, detail);
