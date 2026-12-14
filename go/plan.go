@@ -325,6 +325,11 @@ func priceFor(g plazaGroup, m plazaModel, omcModel string, fx float64) (omcPrice
 		return perM(in, rate), perM(priceOr(t.Output, 0), rate), perM(priceOr(t.CacheRead, in), rate), perM(priceOr(t.CacheWrite, in), rate)
 	}
 	base := basePrice(m)
+	intervals := priceSteps(m, base)
+	return pricedTiers(g, omcModel, base, intervals, rates)
+}
+
+func priceSteps(m plazaModel, base tokenPrice) []priceInterval {
 	inclusiveMax := map[int64]bool{}
 	for _, iv := range m.Pricing.Intervals {
 		if iv.MaxTokens != nil {
@@ -345,6 +350,10 @@ func priceFor(g plazaGroup, m plazaModel, omcModel string, fx float64) (omcPrice
 		}
 	}
 	sort.Slice(intervals, func(i, j int) bool { return intervals[i].MinTokens < intervals[j].MinTokens })
+	return intervals
+}
+
+func pricedTiers(g plazaGroup, omcModel string, base tokenPrice, intervals []priceInterval, rates func(tokenPrice, float64) (float64, float64, float64, float64)) (omcPrice, error) {
 	out := omcPrice{Model: omcModel, GroupID: g.ID, GroupName: g.Name, Mode: "custom", Tiers: []omcTier{}}
 	out.Prompt, out.Completion, out.CacheRead, out.CacheWrite = rates(base, g.RateMultiplier)
 	tier := func(t tokenPrice, rate float64, min int64, start, end *int) omcTier {

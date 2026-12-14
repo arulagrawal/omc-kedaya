@@ -76,17 +76,22 @@ func prepare(ctx context.Context, req pluginapi.ExecutorRequest) (plan, error) {
 		return plan{}, pluginabi.NewError("unknown_model", fmt.Sprintf("this Kedaya lane serves %s, not %s", lane.Model, name), http.StatusNotFound)
 	}
 	// CPA can still have the pre-move auth snapshot while it reloads a lane.
-	if current, ok := laneFor(name); ok && current.KeyID == lane.KeyID {
+	if current, ok := laneFor(name); ok {
 		lane = current
+	} else {
+		return plan{}, pluginabi.NewError("unknown_model", "Kedaya lane is no longer active", http.StatusNotFound)
 	}
-	if !lane.AllowedGroups.allows(lane.GroupID) {
+	if group == 0 {
+		group = lane.GroupID
+	}
+	if !lane.AllowedGroups.allows(group) {
 		return plan{}, pluginabi.NewError("group_excluded", "Kedaya key is outside its allowed groups. Move it to an allowed group before retrying.", http.StatusServiceUnavailable)
 	}
-	if group != 0 && group != lane.GroupID {
-		// A name for a group the lane has left would be billed at the new
-		// group's rate but priced at the old one.
-		return plan{}, pluginabi.NewError("model_moved", fmt.Sprintf("%s moved from group %d to %d; use %s", req.Model, group, lane.GroupID, groupModel(lane.GroupID, name)), http.StatusNotFound)
+	key, ready := sessionKey(lane, group, time.Now())
+	if !ready {
+		return plan{}, pluginabi.NewError("group_unavailable", "No ready Kedaya binding for this group. Check groups and sync prices.", http.StatusServiceUnavailable)
 	}
+	lane.GroupID, lane.KeyID, lane.Secret = group, key.ID, key.Secret
 	format := strings.TrimSpace(req.Format)
 	var path string
 	body := req.Payload
@@ -207,6 +212,9 @@ func execute(req pluginapi.ExecutorRequest, callbackID string) (pluginapi.Execut
 	}
 	resp, err := inferenceClient.Do(p.http)
 	if err != nil {
+		if ctx.Err() == nil {
+			coolDown(p.lane)
+		}
 		return pluginapi.ExecutorResponse{}, pluginabi.NewError("transport_error", "Kedaya did not answer: "+err.Error(), http.StatusBadGateway)
 	}
 	defer resp.Body.Close()
@@ -215,8 +223,14 @@ func execute(req pluginapi.ExecutorRequest, callbackID string) (pluginapi.Execut
 		return pluginapi.ExecutorResponse{}, pluginabi.NewError("transport_error", "Kedaya answer was cut short", http.StatusBadGateway)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if resp.StatusCode == 429 || resp.StatusCode >= 500 {
+			coolDown(p.lane)
+		}
 		return pluginapi.ExecutorResponse{}, upstreamError(resp.StatusCode, resp.Header, raw)
 	}
+	var usage tokenUsage
+	usage.parse(raw)
+	recordUsage(p.lane, req, usage)
 	if req.Format == "openai-response" {
 		raw = cleanResponsesBody(raw)
 	}
@@ -245,6 +259,9 @@ func executeStream(req pluginapi.ExecutorRequest, callbackID, streamID string) (
 	resp, err := inferenceClient.Do(p.http)
 	if err != nil {
 		close(streamDone)
+		if ctx.Err() == nil {
+			coolDown(p.lane)
+		}
 		cancel()
 		return nil, pluginabi.NewError("transport_error", "Kedaya did not answer: "+err.Error(), http.StatusBadGateway)
 	}
@@ -253,6 +270,9 @@ func executeStream(req pluginapi.ExecutorRequest, callbackID, streamID string) (
 		resp.Body.Close()
 		close(streamDone)
 		cancel()
+		if resp.StatusCode == 429 || resp.StatusCode >= 500 {
+			coolDown(p.lane)
+		}
 		return nil, upstreamError(resp.StatusCode, resp.Header, raw)
 	}
 	go func() {
@@ -276,11 +296,13 @@ func executeStream(req pluginapi.ExecutorRequest, callbackID, streamID string) (
 		if req.Format == "claude" {
 			start = &startRewriter{}
 		}
+		var meter streamMeter
 		buf := make([]byte, 32<<10)
 		for {
 			n, readErr := resp.Body.Read(buf)
 			idle.Reset(streamIdle)
 			if n > 0 {
+				meter.feed(buf[:n])
 				chunk := append([]byte(nil), buf[:n]...)
 				if start != nil {
 					chunk = start.push(chunk)
@@ -293,6 +315,8 @@ func executeStream(req pluginapi.ExecutorRequest, callbackID, streamID string) (
 				return
 			}
 			if readErr == io.EOF {
+				meter.feed([]byte("\n"))
+				recordUsage(p.lane, req, meter.usage)
 				_ = hostRPC("host.stream.close", map[string]any{"stream_id": streamID, "error": ""}, nil)
 				return
 			}

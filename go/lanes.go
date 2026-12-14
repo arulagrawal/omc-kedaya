@@ -102,6 +102,11 @@ func removeLane(model string) error {
 	if !ok {
 		return errors.New("not signed in")
 	}
+	for _, b := range lane.Bindings {
+		if err := deleteBinding(a, b.ID); err != nil {
+			return err
+		}
+	}
 	if err := a.deleteKey(lane.KeyID); err != nil {
 		var e *apiError
 		if !errors.As(err, &e) || e.Status != 404 {
@@ -109,7 +114,7 @@ func removeLane(model string) error {
 		}
 	}
 	forgetLane(model)
-	if err := hostRPC("host.auth.save", map[string]any{"name": lane.fileName(), "json": map[string]any{"type": provider, "kind": "removed", "disabled": true}}, nil); err != nil {
+	if err := writeAuth(lane.fileName(), []byte(`{"type":"kedaya","kind":"removed","disabled":true}`)); err != nil {
 		return err
 	}
 	return syncAccountModels()
@@ -158,6 +163,16 @@ func rebindLocked(a account, cat catalog, lane credential, to int64, reason stri
 			return credential{}, priceSyncRequired{why}
 		}
 	}
+	if autoMoveEffective(getConfig()) || len(lane.Bindings) > 0 {
+		moved, err := promote(a, lane, g)
+		if err != nil {
+			return credential{}, err
+		}
+		_ = updateState(func(s *pluginState) {
+			s.Moves = append(s.Moves, moveRecord{At: time.Now().UTC(), Model: model, KeyID: moved.KeyID, FromGroup: lane.GroupID, ToGroup: to, Reason: reason, Automatic: automatic})
+		})
+		return moved, nil
+	}
 	if _, err := a.moveKey(lane.KeyID, to); err != nil {
 		return credential{}, err
 	}
@@ -202,6 +217,13 @@ func reconcile(a account, cat catalog, lane credential) credential {
 				current.pendingSave = true
 				log.Printf("kedaya: retry saving %s: %v", current.Model, err)
 			}
+		}
+		return current
+	}
+	if len(current.Bindings) > 0 {
+		// Restore the original binding instead of overwriting another group's key.
+		if _, err := a.moveKey(current.KeyID, current.GroupID); err != nil {
+			log.Printf("kedaya: could not restore default group for %s: %v", current.Model, err)
 		}
 		return current
 	}
@@ -345,6 +367,23 @@ func runMonitor(apply bool) ([]decision, error) {
 		if lane.Model == "" {
 			continue
 		}
+		if apply {
+			if err := provision(lane.Model, cat); err != nil {
+				return nil, err
+			}
+			lane, _ = laneFor(lane.Model)
+			_, count, best, problem := routingDetails(lane, nil, now)
+			d := decision{Model: lane.Model, Group: lane.GroupID, Best: best, Usable: best != 0}
+			d.Reason = fmt.Sprintf("%d pinned sessions; new session recommendation: group %d", count, best)
+			if best == 0 {
+				d.Reason = "no ready group; check health and sync prices"
+			}
+			if problem != "" {
+				d.Reason += "; " + problem
+			}
+			out = append(out, d)
+			continue
+		}
 		rows, err := a.usage(lane.KeyID, 100)
 		if err != nil {
 			rows = nil
@@ -366,18 +405,6 @@ func runMonitor(apply bool) ([]decision, error) {
 			})
 		}
 		d := decide(lane, cat, seen, st.Observed[lane.Model], cfg, now)
-		if d.Move && apply {
-			if why := movePriceGap(cat, lane, d.Best, cfg, st); why != "" {
-				d.Move, d.Pending = false, true
-				d.Reason += "; waiting: " + why
-				out = append(out, d)
-				continue
-			}
-			if _, err := moveLane(lane.Model, d.Best, d.Reason, true); err != nil {
-				d.Reason += "; move failed: " + err.Error()
-				d.Move = false
-			}
-		}
 		out = append(out, d)
 	}
 	lastMonitor.Lock()

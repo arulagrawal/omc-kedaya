@@ -35,7 +35,9 @@ func registration() any {
 			ConfigFields: []pluginapi.ConfigField{
 				{Name: "naming", Type: pluginapi.ConfigFieldTypeString, Default: namingRouted, EnumValues: []string{namingRouted, namingStable}, Description: "routed: clients use kedaya/<model>, usage and prices are per group (kd-<group>/<model>). stable: usage and prices are under kedaya/<model>, so a group move needs a price sync."},
 				{Name: "fx_cny_per_usd", Type: pluginapi.ConfigFieldTypeNumber, Default: 7.1, Description: "CNY per USD. Kedaya sells one Kedaya dollar for one CNY, so prices are divided by this to reach real USD."},
-				{Name: "auto_move", Type: pluginapi.ConfigFieldTypeBoolean, Default: true, Description: "Let the monitor move a lane to a cheaper or healthier group on its own. Applies in routed naming only; in stable naming a move would leave OMC pricing the old group until the next sync, so moves wait for the page."},
+				{Name: "auto_move", Type: pluginapi.ConfigFieldTypeBoolean, Default: true, Description: "Route new sessions to the lowest estimated cost allowed group after price sync. Creates separate group keys in routed mode."},
+				{Name: "session_idle_minutes", Type: pluginapi.ConfigFieldTypeInteger, Default: 30, Description: "Minutes without a turn before a session can choose a new group."},
+				{Name: "session_turns", Type: pluginapi.ConfigFieldTypeInteger, Default: 10, Description: "Initial number of turns to forecast until completed sessions supply an estimate."},
 				{Name: "monitor_interval_minutes", Type: pluginapi.ConfigFieldTypeInteger, Default: 10, Description: "How often the monitor reads cache rates and group health."},
 				{Name: "min_dwell_minutes", Type: pluginapi.ConfigFieldTypeInteger, Default: 120, Description: "Minimum time on a group before a cost move; a move starts the prompt cache cold. An unusable group is left at once."},
 				{Name: "move_margin", Type: pluginapi.ConfigFieldTypeNumber, Default: 0.25, Description: "Expected saving a cost move needs, as a fraction of the current group's expected cost."},
@@ -233,10 +235,14 @@ func modelsForAuth(req pluginapi.AuthModelRequest) (pluginapi.ModelResponse, err
 	out := pluginapi.ModelResponse{Provider: provider}
 	switch c.Kind {
 	case "lane":
+		restoreRoutes(c)
 		for _, id := range publishedModels(c, getConfig().Naming) {
 			out.Models = append(out.Models, modelInfo(id, c.Model+" (Kedaya)"))
 		}
 	case "account":
+		for _, lane := range allLanes() {
+			restoreRoutes(lane)
+		}
 		// In routed naming the account lists the stable names, so clients see
 		// kedaya/<model>; the router sends each to its lane's current group.
 		if getConfig().Naming == namingRouted {
@@ -264,14 +270,18 @@ func routeModel(req pluginapi.ModelRouteRequest) pluginapi.ModelRouteResponse {
 		return pluginapi.ModelRouteResponse{}
 	}
 	lane, ok := laneFor(name)
-	if !ok || !lane.AllowedGroups.allows(lane.GroupID) {
+	if !ok {
+		return pluginapi.ModelRouteResponse{}
+	}
+	id := chooseSession(lane, req, time.Now())
+	if id == 0 || !lane.AllowedGroups.allows(id) {
 		return pluginapi.ModelRouteResponse{}
 	}
 	return pluginapi.ModelRouteResponse{
 		Handled:     true,
 		TargetKind:  pluginapi.ModelRouteTargetProvider,
 		Target:      provider,
-		TargetModel: groupModel(lane.GroupID, name) + suffix,
-		Reason:      "kedaya lane " + name + " is on group " + itoa(lane.GroupID),
+		TargetModel: groupModel(id, name) + suffix,
+		Reason:      "kedaya session for " + name + " uses group " + itoa(id),
 	}
 }

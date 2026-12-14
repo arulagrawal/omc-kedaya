@@ -67,7 +67,11 @@ func handleManagement(req pluginapi.ManagementRequest) pluginapi.ManagementRespo
 		if err != nil {
 			return fail(502, err)
 		}
-		return jsonResponse(200, cat.groupOptions(model))
+		options := cat.groupOptions(model)
+		if l, ok := laneFor(model); ok {
+			routingDetails(l, options, time.Now())
+		}
+		return jsonResponse(200, options)
 	case "POST /groups":
 		var body groupChange
 		if json.Unmarshal(req.Body, &body) != nil || body.Model == "" || body.All == (body.Allowed != nil) {
@@ -80,6 +84,7 @@ func handleManagement(req pluginapi.ManagementRequest) pluginapi.ManagementRespo
 		if err != nil {
 			return fail(409, err)
 		}
+		refreshModelBindings(lane.Model)
 		return jsonResponse(200, map[string]any{"group_id": lane.GroupID, "moved": moved})
 	case "POST /signin":
 		var body struct {
@@ -156,6 +161,7 @@ func handleManagement(req pluginapi.ManagementRequest) pluginapi.ManagementRespo
 		if err != nil {
 			return fail(400, err)
 		}
+		refreshModelBindings(lane.Model)
 		return jsonResponse(200, map[string]any{"model": lane.Model, "group_id": lane.GroupID, "moved": true, "published": laneModel(lane, getConfig().Naming)})
 	case "POST /monitor":
 		var body struct {
@@ -183,23 +189,36 @@ func handleManagement(req pluginapi.ManagementRequest) pluginapi.ManagementRespo
 		if err != nil {
 			return fail(500, err)
 		}
+		if a, _, ok := currentAccount(); ok && autoMoveEffective(getConfig()) {
+			cat, err := readCatalog(a, false)
+			if err != nil {
+				return fail(502, err)
+			}
+			if err := refreshBindings(cat); err != nil {
+				return fail(502, err)
+			}
+		}
 		return jsonResponse(200, map[string]bool{"ok": true})
 	}
 	return jsonResponse(404, map[string]string{"error": "not found"})
 }
 
 type laneView struct {
-	Model         string    `json:"model"`
-	Published     string    `json:"published"`
-	KeyID         int64     `json:"key_id"`
-	GroupID       int64     `json:"group_id"`
-	AllowedGroups groupList `json:"allowed_groups,omitempty"`
-	GroupName     string    `json:"group_name"`
-	Rate          float64   `json:"rate"`
-	Health        string    `json:"health"`
-	GroupCache    float64   `json:"group_cache_rate"`
-	BoundAt       string    `json:"bound_at"`
-	PriceSynced   bool      `json:"price_synced"`
+	SessionRouting   bool      `json:"session_routing"`
+	Sessions         int       `json:"sessions"`
+	RecommendedGroup int64     `json:"recommended_group"`
+	RoutingError     string    `json:"routing_error,omitempty"`
+	Model            string    `json:"model"`
+	Published        string    `json:"published"`
+	KeyID            int64     `json:"key_id"`
+	GroupID          int64     `json:"group_id"`
+	AllowedGroups    groupList `json:"allowed_groups,omitempty"`
+	GroupName        string    `json:"group_name"`
+	Rate             float64   `json:"rate"`
+	Health           string    `json:"health"`
+	GroupCache       float64   `json:"group_cache_rate"`
+	BoundAt          string    `json:"bound_at"`
+	PriceSynced      bool      `json:"price_synced"`
 }
 
 func stateView() map[string]any {
@@ -228,6 +247,7 @@ func stateView() map[string]any {
 				v.PriceSynced = st.PricedModels[published] == p.Fingerprint
 			}
 		}
+		v.SessionRouting, v.Sessions, v.RecommendedGroup, v.RoutingError = routingDetails(l, nil, time.Now())
 		lanes = append(lanes, v)
 	}
 	out["lanes"], out["moves"], out["prices_synced"] = lanes, st.Moves, st.PricesSynced

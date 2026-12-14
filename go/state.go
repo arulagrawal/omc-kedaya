@@ -41,15 +41,16 @@ type credential struct {
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
 
 	// lane
-	pendingSave   bool      `json:"-"`
-	Model         string    `json:"model,omitempty"`
-	Secret        string    `json:"secret,omitempty"`
-	KeyID         int64     `json:"key_id,omitempty"`
-	GroupID       int64     `json:"group_id,omitempty"`
-	AllowedGroups groupList `json:"allowed_groups,omitempty"`
-	GroupName     string    `json:"group_name,omitempty"`
-	Platform      string    `json:"platform,omitempty"`
-	BoundAt       time.Time `json:"bound_at,omitempty"`
+	pendingSave   bool              `json:"-"`
+	Model         string            `json:"model,omitempty"`
+	Secret        string            `json:"secret,omitempty"`
+	KeyID         int64             `json:"key_id,omitempty"`
+	GroupID       int64             `json:"group_id,omitempty"`
+	AllowedGroups groupList         `json:"allowed_groups,omitempty"`
+	Bindings      map[int64]binding `json:"group_keys,omitempty"`
+	GroupName     string            `json:"group_name,omitempty"`
+	Platform      string            `json:"platform,omitempty"`
+	BoundAt       time.Time         `json:"bound_at,omitempty"`
 }
 
 func (c credential) fileName() string {
@@ -157,6 +158,7 @@ func forgetLane(model string) {
 	registry.Lock()
 	delete(registry.lanes, model)
 	registry.Unlock()
+	forgetSessions(model)
 }
 
 func setAuthDir(dir string) {
@@ -195,6 +197,10 @@ func allLanes() []credential {
 	return out
 }
 
+var writeAuth = func(name string, raw json.RawMessage) error {
+	return hostRPC("host.auth.save", map[string]any{"name": name, "json": raw}, nil)
+}
+
 // saveCredential writes the auth file through CPA, which re-parses it and
 // re-registers its models, then updates the local view.
 func saveCredential(c credential) error {
@@ -204,7 +210,7 @@ func saveCredential(c credential) error {
 		return err
 	}
 	raw = withHostFields(raw, c.fileName())
-	if err := hostRPC("host.auth.save", map[string]any{"name": c.fileName(), "json": json.RawMessage(raw)}, nil); err != nil {
+	if err := writeAuth(c.fileName(), raw); err != nil {
 		return err
 	}
 	remember(c)

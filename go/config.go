@@ -19,9 +19,10 @@ type config struct {
 	// group. stable: each lane serves kedaya/<model> directly.
 	Naming string `yaml:"naming"`
 	// FXCNYPerUSD converts Kedaya dollars (1 CNY buys 1) into real USD.
-	FXCNYPerUSD float64 `yaml:"fx_cny_per_usd"`
-	// AutoMove lets the monitor move a lane's key without the page.
-	AutoMove bool `yaml:"auto_move"`
+	FXCNYPerUSD    float64 `yaml:"fx_cny_per_usd"`
+	SessionMinutes int     `yaml:"session_idle_minutes"`
+	SessionTurns   int     `yaml:"session_turns"`
+	AutoMove       bool    `yaml:"auto_move"`
 	// MonitorMinutes is how often the monitor reads cache and health.
 	MonitorMinutes int `yaml:"monitor_interval_minutes"`
 	// MinDwellMinutes keeps a lane on a group at least this long, since a move
@@ -38,7 +39,7 @@ type config struct {
 func defaults() config {
 	return config{
 		Naming: namingRouted, FXCNYPerUSD: 7.1, AutoMove: true, MonitorMinutes: 10,
-		MinDwellMinutes: 120, MoveMargin: 0.25, MinSamples: 20,
+		SessionMinutes: 30, SessionTurns: 10, MinDwellMinutes: 120, MoveMargin: 0.25, MinSamples: 20,
 	}
 }
 
@@ -61,6 +62,8 @@ func configure(raw []byte) error {
 		return fmt.Errorf("fx_cny_per_usd must be between 1 and 20")
 	case c.MonitorMinutes < 1 || c.MinDwellMinutes < 0 || c.MinSamples < 1:
 		return fmt.Errorf("monitor_interval_minutes, min_dwell_minutes and min_samples must be positive")
+	case c.SessionMinutes < 1 || c.SessionMinutes > 1440 || c.SessionTurns < 1 || c.SessionTurns > 100:
+		return fmt.Errorf("session_idle_minutes must be 1–1440 and session_turns 1–100")
 	case c.MoveMargin < 0 || c.MoveMargin >= 1:
 		return fmt.Errorf("move_margin must be in [0, 1)")
 	}
