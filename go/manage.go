@@ -267,13 +267,15 @@ func catalogView() pluginapi.ManagementResponse {
 		return fail(502, err)
 	}
 	type option struct {
-		Model  string  `json:"model"`
-		Group  int64   `json:"group_id"`
-		Name   string  `json:"group_name"`
-		Rate   float64 `json:"rate"`
-		Cache  float64 `json:"cache_rate"`
-		Cost   float64 `json:"cost_per_typical_request"`
-		Groups int     `json:"usable_groups"`
+		Model   string  `json:"model"`
+		Group   int64   `json:"group_id"`
+		Name    string  `json:"group_name"`
+		Rate    float64 `json:"rate"`
+		Cache   float64 `json:"cache_rate"`
+		Cost    float64 `json:"cost_per_typical_request"`
+		Groups  int     `json:"usable_groups"`
+		Context int64   `json:"context_window,omitempty"`
+		Output  int64   `json:"max_output_tokens,omitempty"`
 	}
 	var out []option
 	for _, name := range cat.modelNames() {
@@ -282,7 +284,9 @@ func catalogView() pluginapi.ManagementResponse {
 			continue
 		}
 		b := cands[0]
-		out = append(out, option{Model: name, Group: b.Group.ID, Name: b.Group.Name, Rate: b.Group.RateMultiplier, Cache: b.CacheRate, Cost: b.Cost, Groups: len(cands)})
+		lane, _ := laneFor(name)
+		info := cat.modelInfo(stablePrefix+name, lane.AllowedGroups)
+		out = append(out, option{Model: name, Context: info.ContextLength, Output: info.MaxCompletionTokens, Group: b.Group.ID, Name: b.Group.Name, Rate: b.Group.RateMultiplier, Cache: b.CacheRate, Cost: b.Cost, Groups: len(cands)})
 	}
 	return jsonResponse(200, out)
 }
@@ -302,7 +306,7 @@ func pricesView() pluginapi.ManagementResponse {
 	cfg := getConfig()
 	out := []omcPrice{}
 	for _, l := range allLanes() {
-		for _, id := range publishedModels(l, cfg.Naming) {
+		for _, id := range cat.publishedModels(l, cfg.Naming) {
 			name, group := upstreamModel(id)
 			if group == 0 {
 				group = l.GroupID

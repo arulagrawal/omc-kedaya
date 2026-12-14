@@ -223,8 +223,32 @@ func refreshAuth(req pluginapi.AuthRefreshRequest) (pluginapi.AuthRefreshRespons
 	return pluginapi.AuthRefreshResponse{Auth: a, NextRefreshAfter: a.NextRefreshAfter}, nil
 }
 
-func modelInfo(id, display string) pluginapi.ModelInfo {
-	return pluginapi.ModelInfo{ID: id, Object: "model", OwnedBy: provider, Type: provider, DisplayName: display, Name: id}
+func (cat catalog) modelInfo(id string, allowed groupList) pluginapi.ModelInfo {
+	name, group := upstreamModel(id)
+	info := pluginapi.ModelInfo{ID: id, Object: "model", OwnedBy: provider, Type: provider, DisplayName: name + " (Kedaya)", Name: id}
+	groups := []int64{group}
+	if group == 0 {
+		// Include temporarily unhealthy groups: a session may use them after recovery.
+		groups = cat.billableGroups(name)
+	}
+	first := true
+	for _, gid := range groups {
+		if group == 0 && !allowed.allows(gid) {
+			continue
+		}
+		_, model, _ := cat.model(gid, name)
+		// Zero means unknown. Never infer a missing limit from a larger group.
+		if first || model.ContextWindow < info.ContextLength {
+			info.ContextLength = max(0, model.ContextWindow)
+		}
+		if first || model.MaxOutputTokens < info.MaxCompletionTokens {
+			info.MaxCompletionTokens = max(0, model.MaxOutputTokens)
+		}
+		first = false
+	}
+	info.InputTokenLimit = info.ContextLength
+	info.OutputTokenLimit = info.MaxCompletionTokens
+	return info
 }
 
 func modelsForAuth(req pluginapi.AuthModelRequest) (pluginapi.ModelResponse, error) {
@@ -233,11 +257,20 @@ func modelsForAuth(req pluginapi.AuthModelRequest) (pluginapi.ModelResponse, err
 		return pluginapi.ModelResponse{}, pluginabi.NewError("invalid_auth", "invalid Kedaya credential", http.StatusUnauthorized)
 	}
 	out := pluginapi.ModelResponse{Provider: provider}
+	cfg := getConfig()
+	var cat catalog
+	if c.Kind == "account" && cfg.Naming == namingRouted {
+		cat, _ = readCatalog(account{key: c.PersonalKey}, false)
+	} else if c.Kind == "lane" {
+		if a, _, ok := currentAccount(); ok {
+			cat, _ = readCatalog(a, false)
+		}
+	}
 	switch c.Kind {
 	case "lane":
 		restoreRoutes(c)
-		for _, id := range publishedModels(c, getConfig().Naming) {
-			out.Models = append(out.Models, modelInfo(id, c.Model+" (Kedaya)"))
+		for _, id := range cat.publishedModels(c, cfg.Naming) {
+			out.Models = append(out.Models, cat.modelInfo(id, c.AllowedGroups))
 		}
 	case "account":
 		for _, lane := range allLanes() {
@@ -245,9 +278,10 @@ func modelsForAuth(req pluginapi.AuthModelRequest) (pluginapi.ModelResponse, err
 		}
 		// In routed naming the account lists the stable names, so clients see
 		// kedaya/<model>; the router sends each to its lane's current group.
-		if getConfig().Naming == namingRouted {
+		if cfg.Naming == namingRouted {
 			for _, m := range c.Models {
-				out.Models = append(out.Models, modelInfo(stablePrefix+m, m+" (Kedaya)"))
+				lane, _ := laneFor(m)
+				out.Models = append(out.Models, cat.modelInfo(stablePrefix+m, lane.AllowedGroups))
 			}
 		}
 	}

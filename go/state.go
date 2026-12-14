@@ -115,18 +115,14 @@ func groupModel(groupID int64, model string) string {
 // healthy or not today: OMC prices only models in CPA's catalog, so a move to
 // any of them, including one that recovers later, lands on a name the last
 // price sync already priced.
-func publishedModels(c credential, naming string) []string {
+func (cat catalog) publishedModels(c credential, naming string) []string {
 	if naming == namingStable {
 		return []string{stablePrefix + c.Model}
 	}
 	out := []string{groupModel(c.GroupID, c.Model)}
-	if a, _, ok := currentAccount(); ok {
-		if cat, err := readCatalog(a, false); err == nil {
-			for _, id := range cat.billableGroups(c.Model) {
-				if id != c.GroupID {
-					out = append(out, groupModel(id, c.Model))
-				}
-			}
+	for _, id := range cat.billableGroups(c.Model) {
+		if id != c.GroupID {
+			out = append(out, groupModel(id, c.Model))
 		}
 	}
 	return out
