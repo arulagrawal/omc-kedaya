@@ -1,0 +1,15 @@
+{
+  "schema_version": 2,
+  "plugins": [
+    {
+      "id": "omc-kedaya",
+      "name": "OMC Kedaya",
+      "description": "Routes model requests through Kedaya and switches groups based on cost and availability.",
+      "author": "Arul Agrawal",
+      "repository": "https://github.com/arulagrawal/omc-kedaya",
+      "homepage": "https://github.com/arulagrawal/omc-kedaya",
+      "tags": ["Kedaya", "Routing", "Pricing", "OMC"],
+      "install": {"type": "github-release"}
+    }
+  ]
+}

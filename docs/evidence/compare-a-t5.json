@@ -1,0 +1,116 @@
+{
+ "since_ms": 1797207987000,
+ "fx": 7.1,
+ "lanes": [
+  {
+   "lane": "claude-haiku-4-5-20251001",
+   "key_id": 78699,
+   "now_on_group": 10,
+   "omc": {
+    "requests": 0,
+    "unpriced": 0,
+    "cost_usd": 0.0,
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "models": []
+   },
+   "kedaya": {
+    "requests": 0,
+    "actual_cny": 0,
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "groups": [],
+    "actual_usd": 0.0
+   },
+   "omc_over_kedaya": null
+  },
+  {
+   "lane": "claude-haiku-5-5",
+   "key_id": 78713,
+   "now_on_group": 10,
+   "omc": {
+    "requests": 9,
+    "unpriced": 0,
+    "cost_usd": 0.00011066900000000001,
+    "input": 47736,
+    "output": 569,
+    "cache_read": 34825,
+    "cache_creation": 11870,
+    "models": [
+     "kd-10/claude-haiku-5-5",
+     "kd-108/claude-haiku-5-5"
+    ]
+   },
+   "kedaya": {
+    "requests": 9,
+    "actual_cny": 0.00078576,
+    "input": 1041,
+    "output": 569,
+    "cache_read": 34825,
+    "cache_creation": 11870,
+    "groups": [
+     10,
+     108
+    ],
+    "actual_usd": 0.00011067042253521128
+   },
+   "omc_over_kedaya": 0.9999871462024027
+  },
+  {
+   "lane": "deepseek-v4.1-flash",
+   "key_id": 78701,
+   "now_on_group": 99,
+   "omc": {
+    "requests": 0,
+    "unpriced": 0,
+    "cost_usd": 0.0,
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "models": []
+   },
+   "kedaya": {
+    "requests": 0,
+    "actual_cny": 0,
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "groups": [],
+    "actual_usd": 0.0
+   },
+   "omc_over_kedaya": null
+  },
+  {
+   "lane": "gpt-5.6-sol",
+   "key_id": 78700,
+   "now_on_group": 109,
+   "omc": {
+    "requests": 0,
+    "unpriced": 0,
+    "cost_usd": 0.0,
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "models": []
+   },
+   "kedaya": {
+    "requests": 0,
+    "actual_cny": 0,
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "groups": [],
+    "actual_usd": 0.0
+   },
+   "omc_over_kedaya": null
+  }
+ ]
+}

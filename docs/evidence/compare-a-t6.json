@@ -1,0 +1,118 @@
+{
+ "since_ms": 1797208133000,
+ "fx": 7.1,
+ "lanes": [
+  {
+   "lane": "claude-haiku-4-5-20251001",
+   "key_id": 78699,
+   "now_on_group": 10,
+   "omc": {
+    "requests": 0,
+    "unpriced": 0,
+    "cost_usd": 0.0,
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "models": []
+   },
+   "kedaya": {
+    "requests": 0,
+    "actual_cny": 0,
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "groups": [],
+    "actual_usd": 0.0
+   },
+   "omc_over_kedaya": null
+  },
+  {
+   "lane": "claude-haiku-5-5",
+   "key_id": 78713,
+   "now_on_group": 10,
+   "omc": {
+    "requests": 0,
+    "unpriced": 0,
+    "cost_usd": 0.0,
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "models": []
+   },
+   "kedaya": {
+    "requests": 0,
+    "actual_cny": 0,
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "groups": [],
+    "actual_usd": 0.0
+   },
+   "omc_over_kedaya": null
+  },
+  {
+   "lane": "deepseek-v4.1-flash",
+   "key_id": 78701,
+   "now_on_group": 38,
+   "omc": {
+    "requests": 3,
+    "unpriced": 0,
+    "cost_usd": 0.0003553,
+    "input": 11859,
+    "output": 238,
+    "cache_read": 3840,
+    "cache_creation": 0,
+    "models": [
+     "kd-38/deepseek-v4.1-flash"
+    ]
+   },
+   "kedaya": {
+    "requests": 3,
+    "actual_cny": 0.00252263,
+    "input": 8019,
+    "output": 238,
+    "cache_read": 3840,
+    "cache_creation": 0,
+    "groups": [
+     38
+    ],
+    "actual_usd": 0.0003553
+   },
+   "omc_over_kedaya": 1.0
+  },
+  {
+   "lane": "gpt-5.6-sol",
+   "key_id": 78700,
+   "now_on_group": 109,
+   "omc": {
+    "requests": 3,
+    "unpriced": 0,
+    "cost_usd": 0.000564398,
+    "input": 11826,
+    "output": 494,
+    "cache_read": 3712,
+    "cache_creation": 0,
+    "models": [
+     "kd-109/gpt-5.6-sol"
+    ]
+   },
+   "kedaya": {
+    "requests": 3,
+    "actual_cny": 0.00400722,
+    "input": 8114,
+    "output": 494,
+    "cache_read": 3712,
+    "cache_creation": 0,
+    "groups": [
+     109
+    ],
+    "actual_usd": 0.0005643971830985915
+   },
+   "omc_over_kedaya": 1.0000014473874657
+  }
+ ]
+}

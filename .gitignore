@@ -1,0 +1,5 @@
+build/
+*.so
+*.h
+__pycache__/
+go/omc-kedaya

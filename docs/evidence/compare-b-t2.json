@@ -1,0 +1,88 @@
+{
+ "since_ms": 1797205409000,
+ "fx": 7.1,
+ "lanes": [
+  {
+   "lane": "claude-haiku-4-5-20251001",
+   "key_id": 78702,
+   "now_on_group": 53,
+   "omc": {
+    "requests": 4,
+    "unpriced": 0,
+    "cost_usd": 0.001913353,
+    "input": 16116,
+    "output": 173,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "models": [
+     "kedaya/claude-haiku-4-5-20251001"
+    ]
+   },
+   "kedaya": {
+    "requests": 4,
+    "actual_cny": 0.013584800000000001,
+    "input": 16116,
+    "output": 173,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "groups": [
+     53
+    ],
+    "actual_usd": 0.0019133521126760565
+   },
+   "omc_over_kedaya": 1.0000004637536068
+  },
+  {
+   "lane": "deepseek-v4.1-flash",
+   "key_id": 78704,
+   "now_on_group": 99,
+   "omc": {
+    "requests": 0,
+    "unpriced": 0,
+    "cost_usd": 0.0,
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "models": []
+   },
+   "kedaya": {
+    "requests": 0,
+    "actual_cny": 0,
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "groups": [],
+    "actual_usd": 0.0
+   },
+   "omc_over_kedaya": null
+  },
+  {
+   "lane": "gpt-5.6-sol",
+   "key_id": 78703,
+   "now_on_group": 109,
+   "omc": {
+    "requests": 0,
+    "unpriced": 0,
+    "cost_usd": 0.0,
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "models": []
+   },
+   "kedaya": {
+    "requests": 0,
+    "actual_cny": 0,
+    "input": 0,
+    "output": 0,
+    "cache_read": 0,
+    "cache_creation": 0,
+    "groups": [],
+    "actual_usd": 0.0
+   },
+   "omc_over_kedaya": null
+  }
+ ]
+}

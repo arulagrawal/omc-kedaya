@@ -1,0 +1,157 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Kedaya</title>
+<style>
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 20px; color: #1f2328; background: #fff; }
+  @media (prefers-color-scheme: dark) { body { color: #e6edf3; background: #0d1117; } table td, table th { border-color: #30363d !important; } }
+  h1 { font-size: 18px; margin: 0 0 12px; } h2 { font-size: 15px; margin: 22px 0 8px; }
+  table { border-collapse: collapse; width: 100%; } th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #d0d7de; font-variant-numeric: tabular-nums; }
+  button { font: inherit; padding: 4px 10px; cursor: pointer; } input[type=text], input[type=password] { font: inherit; padding: 4px 6px; width: 340px; }
+  .muted { opacity: .65; } .bad { color: #cf222e; } .ok { color: #1a7f37; } .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #log { white-space: pre-wrap; font: 12px ui-monospace, monospace; max-height: 260px; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>Kedaya</h1>
+<div id="signin" hidden>
+  <p>Paste a personal key (<code>uak_…</code>) from <a href="https://kedaya.ai/profile" target="_blank" rel="noreferrer">kedaya.ai/profile</a>. Enable key write so lanes can be created and moved.</p>
+  <div class="row"><input id="uak" type="password" placeholder="uak_…" autocomplete="off"><button id="signin-go">Sign in</button></div>
+</div>
+<div id="main" hidden>
+  <div class="row"><span id="who"></span><span id="balance" class="muted"></span><span id="mode" class="muted"></span></div>
+  <h2>Lanes</h2>
+  <table><thead><tr><th>Model</th><th>Client uses</th><th>Usage and price under</th><th>Group</th><th>Rate</th><th>Health</th><th>Group cache</th><th>Since</th><th>Price</th><th></th></tr></thead><tbody id="lanes"></tbody></table>
+  <div class="row" style="margin-top:10px">
+    <button id="sync">Sync prices to OMC</button>
+    <button id="check">Check groups now</button>
+    <span id="sync-state" class="muted"></span>
+  </div>
+  <h2>Add models</h2>
+  <div class="row"><input id="filter" type="text" placeholder="filter models"><button id="add">Add selected</button></div>
+  <table><thead><tr><th></th><th>Model</th><th>Cheapest usable group</th><th>Rate</th><th>Group cache</th><th>Groups</th></tr></thead><tbody id="catalog"></tbody></table>
+  <h2>Recent group moves</h2>
+  <table><thead><tr><th>When</th><th>Model</th><th>From</th><th>To</th><th>Why</th></tr></thead><tbody id="moves"></tbody></table>
+</div>
+<h2>Log</h2>
+<div id="log" class="muted"></div>
+<script>
+// OMC re-bases this path to its authenticated plugin host, which also tells
+// the page where OMC's own API is: the prefix before /plugin-host.
+const MGMT = "/v0/management/kedaya";
+const OMC_API = MGMT.includes("/plugin-host/") ? MGMT.split("/plugin-host/")[0] : null;
+const $ = (id) => document.getElementById(id);
+const log = (msg) => { $("log").textContent = new Date().toLocaleTimeString() + "  " + msg + "\n" + $("log").textContent; };
+const pct = (v) => v == null ? "" : (100 * v).toFixed(0) + "%";
+// Every value on this page comes from Kedaya or CPA, so it is set as text,
+// never parsed as HTML: the page runs with the OMC session.
+function row(cells) {
+  const tr = document.createElement("tr");
+  for (const c of cells) {
+    const td = document.createElement("td");
+    if (c instanceof Node) td.append(c);
+    else if (c && typeof c === "object") { if (c.code) { const code = document.createElement("code"); code.textContent = c.code; td.append(code); } else td.textContent = c.text; if (c.cls) td.className = c.cls; }
+    else td.textContent = c == null ? "" : String(c);
+    tr.append(td);
+  }
+  return tr;
+}
+
+async function call(method, path, body) {
+  const res = await fetch(path, { method, credentials: "same-origin", headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const text = await res.text();
+  let data; try { data = JSON.parse(text); } catch { data = text; }
+  if (!res.ok) throw new Error((data && data.error) || (data && data.message) || ("HTTP " + res.status));
+  return data;
+}
+
+let state = null, catalog = [];
+
+async function refresh() {
+  state = await call("GET", MGMT + "/state");
+  $("signin").hidden = state.signed_in; $("main").hidden = !state.signed_in;
+  if (!state.signed_in) return;
+  $("who").textContent = state.email;
+  $("balance").textContent = state.balance_cny != null ? `balance ¥${state.balance_cny.toFixed(2)} ≈ $${(state.balance_cny / state.fx_cny_per_usd).toFixed(2)}` : "";
+  $("mode").textContent = `naming ${state.naming} · ${state.fx_cny_per_usd} CNY/USD · auto move ${state.auto_move ? "on" : "off"}`;
+  const lanes = $("lanes"); lanes.innerHTML = "";
+  for (const l of state.lanes || []) {
+    const client = state.naming === "routed" ? "kedaya/" + l.model : l.published;
+    const tr = row([l.model, { code: client }, { code: l.published }, `${l.group_id} ${l.group_name}`, `${l.rate}x`, l.health || "?", pct(l.group_cache_rate),
+      { text: new Date(l.bound_at).toLocaleString(), cls: "muted" }, { text: l.price_synced ? "synced" : "needs sync", cls: l.price_synced ? "ok" : "bad" }, ""]);
+    const move = document.createElement("button"); move.textContent = "Move to best";
+    move.onclick = () => act(async () => { const r = await call("POST", MGMT + "/move", { model: l.model }); if (!r.moved) { log(`${l.model}: ${r.reason}`); return; } log(`moved ${l.model} to group ${r.group_id} (${r.published})`); if (state.naming === "stable") await syncPrices(); });
+    const remove = document.createElement("button"); remove.textContent = "Remove";
+    remove.onclick = () => act(async () => { log(JSON.stringify(await call("POST", MGMT + "/lanes", { remove: [l.model] }))); });
+    tr.lastChild.append(move, " ", remove);
+    lanes.append(tr);
+  }
+  $("sync-state").textContent = state.prices_synced && !state.prices_synced.startsWith("0001") ? "prices last synced " + new Date(state.prices_synced).toLocaleString() : "prices never synced";
+  const moves = $("moves"); moves.innerHTML = "";
+  for (const m of (state.moves || []).slice().reverse().slice(0, 20)) {
+    moves.append(row([new Date(m.at).toLocaleString(), m.model, m.from_group, m.to_group, (m.automatic ? "auto: " : "") + m.reason]));
+  }
+}
+
+async function loadCatalog() {
+  catalog = await call("GET", MGMT + "/catalog");
+  renderCatalog();
+}
+
+function renderCatalog() {
+  const have = new Set((state && state.lanes || []).map((l) => l.model));
+  const q = $("filter").value.trim().toLowerCase();
+  const body = $("catalog"); body.innerHTML = "";
+  for (const c of catalog.filter((c) => !q || c.model.toLowerCase().includes(q)).slice(0, 200)) {
+    const box = document.createElement("input");
+    box.type = "checkbox"; box.setAttribute("value", c.model); box.checked = box.disabled = have.has(c.model);
+    body.append(row([box, c.model, `${c.group_id} ${c.group_name}`, `${c.rate}x`, pct(c.cache_rate), c.usable_groups]));
+  }
+}
+
+// syncPrices writes each lane's price into OMC as a custom price, then prices
+// requests OMC recorded before that price existed.
+async function syncPrices() {
+  if (!OMC_API) throw new Error("open this page inside OMC to sync prices");
+  const { prices } = await call("GET", MGMT + "/prices");
+  // OMC only prices models in its copy of CPA's catalog. A discovery sweep
+  // makes it re-read the catalog, which takes a few seconds to land.
+  try { await call("POST", OMC_API + "/instances/default/discover"); } catch (e) { log("OMC discovery: " + e.message); }
+  const synced = {};
+  for (const p of prices) {
+    const body = { mode: "custom", prompt_price_per_1m: p.prompt_price_per_1m, completion_price_per_1m: p.completion_price_per_1m, cache_read_price_per_1m: p.cache_read_price_per_1m, cache_write_price_per_1m: p.cache_write_price_per_1m, tiers: p.tiers };
+    const path = OMC_API + "/pricing/models/" + encodeURIComponent(p.model);
+    try {
+      for (let attempt = 0; ; attempt++) {
+        try { await call("PUT", path, body); break; } catch (e) {
+          if (attempt >= 20 || !/not in the current CPA catalog/.test(e.message)) throw e;
+          await new Promise((r) => setTimeout(r, 1500));
+        }
+      }
+      const back = await call("POST", path + "/price-unpriced");
+      synced[p.model] = p.fingerprint;
+      log(`priced ${p.model} (group ${p.group_id}): in $${p.prompt_price_per_1m}/M out $${p.completion_price_per_1m}/M read $${p.cache_read_price_per_1m}/M write $${p.cache_write_price_per_1m}/M; backfilled ${JSON.stringify(back)}`);
+    } catch (e) { log(`could not price ${p.model}: ${e.message}`); }
+  }
+  await call("POST", MGMT + "/prices/synced", { models: synced });
+}
+
+async function act(fn) {
+  try { await fn(); } catch (e) { log("error: " + e.message); }
+  try { await refresh(); renderCatalog(); } catch (e) { log("error: " + e.message); }
+}
+
+$("signin-go").onclick = () => act(async () => { const r = await call("POST", MGMT + "/signin", { personal_key: $("uak").value.trim() }); $("uak").value = ""; log("signed in as " + r.email); await loadCatalog(); });
+$("add").onclick = () => act(async () => {
+  const add = [...document.querySelectorAll("#catalog input:checked:not(:disabled)")].map((i) => i.value);
+  if (!add.length) return;
+  log(JSON.stringify(await call("POST", MGMT + "/lanes", { add })));
+});
+$("sync").onclick = () => act(syncPrices);
+$("check").onclick = () => act(async () => { for (const d of await call("POST", MGMT + "/monitor", { apply: state.auto_move })) log(`${d.model}: ${d.move ? "MOVE" : "stay"} — ${d.reason}`); if (state.naming === "stable") await syncPrices(); });
+$("filter").oninput = renderCatalog;
+act(async () => { await refresh(); if (state.signed_in) await loadCatalog(); }).then(() => { document.body.dataset.ready = "1"; });
+</script>
+</body>
+</html>
