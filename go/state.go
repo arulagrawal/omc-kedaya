@@ -41,13 +41,15 @@ type credential struct {
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
 
 	// lane
-	Model     string    `json:"model,omitempty"`
-	Secret    string    `json:"secret,omitempty"`
-	KeyID     int64     `json:"key_id,omitempty"`
-	GroupID   int64     `json:"group_id,omitempty"`
-	GroupName string    `json:"group_name,omitempty"`
-	Platform  string    `json:"platform,omitempty"`
-	BoundAt   time.Time `json:"bound_at,omitempty"`
+	pendingSave   bool      `json:"-"`
+	Model         string    `json:"model,omitempty"`
+	Secret        string    `json:"secret,omitempty"`
+	KeyID         int64     `json:"key_id,omitempty"`
+	GroupID       int64     `json:"group_id,omitempty"`
+	AllowedGroups groupList `json:"allowed_groups,omitempty"`
+	GroupName     string    `json:"group_name,omitempty"`
+	Platform      string    `json:"platform,omitempty"`
+	BoundAt       time.Time `json:"bound_at,omitempty"`
 }
 
 func (c credential) fileName() string {
@@ -86,7 +88,7 @@ func readCredential(raw []byte) (credential, error) {
 			return c, errors.New("kedaya account credential has no personal key")
 		}
 	case "lane":
-		if !strings.HasPrefix(c.Secret, "sk-") || c.Model == "" || c.GroupID == 0 {
+		if !strings.HasPrefix(c.Secret, "sk-") || c.Model == "" || c.GroupID == 0 || (c.AllowedGroups != nil && len(c.AllowedGroups) == 0) {
 			return c, errors.New("kedaya lane credential is incomplete")
 		}
 	default:
@@ -196,6 +198,7 @@ func allLanes() []credential {
 // saveCredential writes the auth file through CPA, which re-parses it and
 // re-registers its models, then updates the local view.
 func saveCredential(c credential) error {
+	c.pendingSave = false
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return err

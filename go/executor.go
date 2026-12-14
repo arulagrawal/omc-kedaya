@@ -75,6 +75,13 @@ func prepare(ctx context.Context, req pluginapi.ExecutorRequest) (plan, error) {
 	if lane.Model != name {
 		return plan{}, pluginabi.NewError("unknown_model", fmt.Sprintf("this Kedaya lane serves %s, not %s", lane.Model, name), http.StatusNotFound)
 	}
+	// CPA can still have the pre-move auth snapshot while it reloads a lane.
+	if current, ok := laneFor(name); ok && current.KeyID == lane.KeyID {
+		lane = current
+	}
+	if !lane.AllowedGroups.allows(lane.GroupID) {
+		return plan{}, pluginabi.NewError("group_excluded", "Kedaya key is outside its allowed groups. Move it to an allowed group before retrying.", http.StatusServiceUnavailable)
+	}
 	if group != 0 && group != lane.GroupID {
 		// A name for a group the lane has left would be billed at the new
 		// group's rate but priced at the old one.

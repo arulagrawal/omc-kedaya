@@ -20,6 +20,7 @@ func managementRoutes() map[string]any {
 	routes := []map[string]string{}
 	for _, r := range []struct{ method, path string }{
 		{"GET", "/state"}, {"GET", "/catalog"}, {"GET", "/prices"},
+		{"GET", "/groups"}, {"POST", "/groups"},
 		{"POST", "/signin"}, {"POST", "/lanes"}, {"POST", "/move"}, {"POST", "/monitor"}, {"POST", "/prices/synced"},
 	} {
 		routes = append(routes, map[string]string{"method": r.method, "path": mgmtPrefix + r.path})
@@ -53,6 +54,33 @@ func handleManagement(req pluginapi.ManagementRequest) pluginapi.ManagementRespo
 		return catalogView()
 	case "GET /prices":
 		return pricesView()
+	case "GET /groups":
+		model := req.Query.Get("model")
+		if model == "" {
+			return jsonResponse(400, map[string]string{"error": "model is required"})
+		}
+		a, _, ok := currentAccount()
+		if !ok {
+			return jsonResponse(401, map[string]string{"error": "not signed in"})
+		}
+		cat, err := readCatalog(a, false)
+		if err != nil {
+			return fail(502, err)
+		}
+		return jsonResponse(200, cat.groupOptions(model))
+	case "POST /groups":
+		var body groupChange
+		if json.Unmarshal(req.Body, &body) != nil || body.Model == "" || body.All == (body.Allowed != nil) {
+			return jsonResponse(400, map[string]string{"error": "specify a model and either all or allowed_groups"})
+		}
+		lane, moved, err := setGroups(body)
+		if _, needsSync := err.(priceSyncRequired); needsSync {
+			return jsonResponse(409, map[string]any{"error": err.Error(), "needs_sync": true})
+		}
+		if err != nil {
+			return fail(409, err)
+		}
+		return jsonResponse(200, map[string]any{"group_id": lane.GroupID, "moved": moved})
 	case "POST /signin":
 		var body struct {
 			PersonalKey string `json:"personal_key"`
@@ -67,8 +95,9 @@ func handleManagement(req pluginapi.ManagementRequest) pluginapi.ManagementRespo
 		return jsonResponse(200, map[string]string{"email": c.AccountEmail})
 	case "POST /lanes":
 		var body struct {
-			Add    []string `json:"add"`
-			Remove []string `json:"remove"`
+			Add     []string             `json:"add"`
+			Remove  []string             `json:"remove"`
+			Allowed map[string]groupList `json:"allowed_groups"`
 		}
 		if json.Unmarshal(req.Body, &body) != nil {
 			return jsonResponse(400, map[string]string{"error": "want {add:[], remove:[]}"})
@@ -82,7 +111,7 @@ func handleManagement(req pluginapi.ManagementRequest) pluginapi.ManagementRespo
 			}
 		}
 		for _, m := range body.Add {
-			if l, err := addLane(m); err != nil {
+			if l, err := addLane(m, body.Allowed[m]); err != nil {
 				results[m] = err.Error()
 			} else {
 				results[m] = "on group " + itoa(l.GroupID) + " " + l.GroupName
@@ -108,6 +137,9 @@ func handleManagement(req pluginapi.ManagementRequest) pluginapi.ManagementRespo
 				if d.Model != body.Model {
 					continue
 				}
+				if !d.Usable && d.Best == 0 {
+					return jsonResponse(409, map[string]string{"error": d.Reason})
+				}
 				if d.Best == 0 || (d.Usable && d.CurrentCost > 0 && d.BestCost >= d.CurrentCost) {
 					return jsonResponse(200, map[string]any{"model": d.Model, "group_id": d.Group, "moved": false, "reason": "already on the cheapest usable group"})
 				}
@@ -117,18 +149,10 @@ func handleManagement(req pluginapi.ManagementRequest) pluginapi.ManagementRespo
 				return jsonResponse(404, map[string]string{"error": "no lane for " + body.Model})
 			}
 		}
-		if cfg := getConfig(); cfg.Naming == namingRouted {
-			if a, _, ok := currentAccount(); ok {
-				if cat, err := readCatalog(a, false); err == nil {
-					if l, ok := laneFor(body.Model); ok {
-						if why := movePriceGap(cat, l, body.Group, cfg, loadState()); why != "" {
-							return jsonResponse(409, map[string]string{"error": "not moving: " + why})
-						}
-					}
-				}
-			}
-		}
 		lane, err := moveLane(body.Model, body.Group, "moved from the Kedaya page", false)
+		if _, needsSync := err.(priceSyncRequired); needsSync {
+			return fail(409, err)
+		}
 		if err != nil {
 			return fail(400, err)
 		}
@@ -165,16 +189,17 @@ func handleManagement(req pluginapi.ManagementRequest) pluginapi.ManagementRespo
 }
 
 type laneView struct {
-	Model       string  `json:"model"`
-	Published   string  `json:"published"`
-	KeyID       int64   `json:"key_id"`
-	GroupID     int64   `json:"group_id"`
-	GroupName   string  `json:"group_name"`
-	Rate        float64 `json:"rate"`
-	Health      string  `json:"health"`
-	GroupCache  float64 `json:"group_cache_rate"`
-	BoundAt     string  `json:"bound_at"`
-	PriceSynced bool    `json:"price_synced"`
+	Model         string    `json:"model"`
+	Published     string    `json:"published"`
+	KeyID         int64     `json:"key_id"`
+	GroupID       int64     `json:"group_id"`
+	AllowedGroups groupList `json:"allowed_groups,omitempty"`
+	GroupName     string    `json:"group_name"`
+	Rate          float64   `json:"rate"`
+	Health        string    `json:"health"`
+	GroupCache    float64   `json:"group_cache_rate"`
+	BoundAt       string    `json:"bound_at"`
+	PriceSynced   bool      `json:"price_synced"`
 }
 
 func stateView() map[string]any {
@@ -193,7 +218,7 @@ func stateView() map[string]any {
 	lanes := []laneView{}
 	for _, l := range allLanes() {
 		published := laneModel(l, cfg.Naming)
-		v := laneView{Model: l.Model, Published: published, KeyID: l.KeyID, GroupID: l.GroupID, GroupName: l.GroupName, BoundAt: l.BoundAt.Format(time.RFC3339)}
+		v := laneView{Model: l.Model, AllowedGroups: l.AllowedGroups, Published: published, KeyID: l.KeyID, GroupID: l.GroupID, GroupName: l.GroupName, BoundAt: l.BoundAt.Format(time.RFC3339)}
 		if g, ok := cat.Groups[l.GroupID]; ok {
 			v.Rate = g.RateMultiplier
 		}

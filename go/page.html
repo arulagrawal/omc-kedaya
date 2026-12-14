@@ -104,6 +104,26 @@ input[type=checkbox] { width: 16px; height: 16px; flex: none; accent-color: var(
 #picker { overflow: clip }
 @media (max-height: 360px) { #picker footer { position: static } }
 #log { white-space: pre-wrap; font: var(--text-caption)/1.7 var(--font-mono); max-height: 320px; overflow: auto }
+dialog { color: var(--fg); background: var(--surface); width: min(550px, 94vw); max-height: 92dvh; padding: 0; border: 0; border-radius: var(--radius-lg); box-shadow: var(--shadow-edge) }
+dialog[open] { display: flex; flex-direction: column }
+dialog::backdrop { background: rgb(0 0 0 / .48) }
+dialog header, dialog footer { flex: none }
+#choices { overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--border) }
+#choices label { display: flex; gap: 12px; padding: 14px 16px; cursor: pointer; border-bottom: 1px solid var(--border-soft); align-items: baseline }
+#choices label:hover { background: var(--hover) }
+#choices label:has(:checked) { background: color-mix(in srgb, var(--accent) 6%, transparent) }
+#choices label > div { flex: 1; min-width: 0 }
+#choices small { color: var(--fg-2) }
+#group-status { width: 100%; font-size: var(--text-caption) }
+#group-status.bad { color: var(--danger) }
+#groups footer .row { margin-left: auto }
+#groups h2 { margin-bottom: 4px }
+#groups header .row { margin-top: 12px }
+#groups input { accent-color: var(--accent) }
+.model { background: transparent; color: var(--fg); font-weight: 600; padding: 0; text-align: left; box-shadow: none; overflow-wrap: anywhere }
+.model:hover { color: var(--accent); text-decoration: underline }
+.group-edit { font-size: var(--text-caption); padding: 4px 8px; margin-top: 5px }
+@media (max-height: 480px) { dialog[open] { display: block } }
 @media (max-width: 900px) {
   body { padding: 12px }
   .stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px }
@@ -188,6 +208,19 @@ input[type=checkbox] { width: 16px; height: 16px; flex: none; accent-color: var(
   </div>
   <div class="panel pad"><h2>Session log</h2><div id="log" class="muted"></div><p id="no-log">Actions from this session will appear here.</p></div>
 </section>
+<dialog id="groups" aria-labelledby="group-title">
+  <header class="pad">
+    <h2 id="group-title">Allowed groups</h2>
+    <div id="group-model"></div>
+    <div class="row"><label class="row"><input type="checkbox" id="all-groups"> Allow all groups, including future ones</label></div>
+    <small>Uncheck a group to exclude it. Keep just one to pin this model.</small>
+  </header>
+  <div id="choices"></div>
+  <footer>
+    <div id="group-status" role="status"></div>
+    <div class="row"><button id="cancel-groups">Cancel</button><button class="primary" id="save-groups">Save changes</button></div>
+  </footer>
+</dialog>
 <script>
 // OMC's shell carries the mode. The console above it owns the live CSS variables.
 function followAppearance() {
@@ -307,6 +340,7 @@ for (const button of document.querySelectorAll('[data-view]')) {
 
 let state, catalog, loadingCatalog = false;
 const selected = new Set();
+const groupDrafts = new Map();
 let page = 0;
 const pageSize = 10;
 
@@ -334,11 +368,19 @@ async function refresh() {
   $('lanes').replaceChildren();
   for (const l of lanes) {
     selected.delete(l.model);
+    groupDrafts.delete(l.model);
     const client = state.naming === 'routed' ? 'kedaya/' + l.model : l.published;
     const model = pair('', client);
-    model.prepend(element('span', l.model, 'model'));
+    const title = element('button', l.model, 'model');
+    title.onclick = () => editGroups(l.model, l);
+    title.setAttribute('aria-haspopup', 'dialog');
+    model.prepend(title);
     if (l.published !== client) model.append(element('small', `Usage & pricing: ${l.published}`));
     const group = pair(`${l.group_id} ${l.group_name}`, `Since ${new Date(l.bound_at).toLocaleString()}`);
+    const edit = element('button', l.allowed_groups ? `${l.allowed_groups.length} allowed · Edit` : 'All groups · Edit', 'group-edit');
+    edit.onclick = title.onclick;
+    group.append(edit);
+    if (l.allowed_groups && !l.allowed_groups.includes(l.group_id)) group.append(element('small', 'Paused · current group excluded', 'bad'));
     const health = element('span', l.health || 'Unknown', 'badge ' + (l.health === 'healthy' ? 'ok' : l.health === 'critical' ? 'bad' : 'warn'));
     const price = element('span', l.price_synced ? 'Synced' : 'Needs sync', l.price_synced ? 'badge price ok' : 'badge price warn');
     const actions = element('div', '', 'row actions');
@@ -408,7 +450,12 @@ function renderCatalog() {
   const query = $('filter').value.trim().toLowerCase();
   const onlySelected = $('selected').getAttribute('aria-pressed') === 'true';
   $('filter').disabled = $('family').disabled = onlySelected;
-  const results = catalog.filter(c => {
+  const results = catalog.map(c => {
+    const best = groupDrafts.get(c.model)?.best;
+    if (!best) return c;
+    return {...c, group_id: best.id, group_name: best.name, rate: best.rate,
+      cache_rate: best.cache_rate, cost_per_typical_request: best.cost_per_typical_request};
+  }).filter(c => {
     if (have.has(c.model)) return false;
     if (onlySelected) return selected.has(c.model);
     if ($('family').value && family(c.model) !== $('family').value) return false;
@@ -442,22 +489,158 @@ function renderCatalog() {
     };
     const label = element('label', c.model);
     label.prepend(box);
+    const draft = groupDrafts.get(c.model);
     const group = pair(`${c.group_id} ${c.group_name}`, `≈ ¥${c.cost_per_typical_request.toPrecision(3)} per typical request`);
-    const tr = row([label, group, multiplier(c.rate), pct(c.cache_rate), c.usable_groups]);
+    const edit = element('button', draft ? `${draft.ids.length} allowed · Edit` : `Choose groups (${c.usable_groups})`, 'group-edit');
+    edit.onclick = () => editGroups(c.model);
+    const tr = row([label, group, multiplier(c.rate), pct(c.cache_rate), edit]);
     tr.cells[2].dataset.label = 'Rate';
     tr.cells[3].dataset.label = 'Cache';
     tr.cells[4].dataset.label = 'Groups';
-    tr.onclick = event => { if (!event.target.closest('label,input')) box.click(); };
+    tr.onclick = event => { if (!event.target.closest('label,input,button')) box.click(); };
     $('catalog').append(tr);
   }
   updateSelection();
+}
+
+const groupDialog = $('groups');
+$('cancel-groups').onclick = () => groupDialog.close();
+let groupRequest;
+groupDialog.onclose = () => { if (!groupDialog.open) groupRequest = null; };
+
+async function editGroups(model, lane) {
+  const save = $('save-groups');
+  const all = $('all-groups');
+  const status = $('group-status');
+  const list = $('choices');
+  const previous = lane ? lane.allowed_groups : groupDrafts.get(model)?.ids;
+  const request = groupRequest = call('GET', MGMT + '/groups?model=' + encodeURIComponent(model));
+  $('group-model').textContent = model;
+  list.replaceChildren();
+  all.checked = !previous;
+  save.disabled = all.disabled = true;
+  save.textContent = lane ? 'Save changes' : 'Use selection';
+  status.className = 'muted';
+  status.textContent = 'Loading groups…';
+  groupDialog.showModal();
+  let options;
+  try { options = await request; }
+  catch (error) {
+    if (request === groupRequest) { status.className = 'bad'; status.textContent = error.message; }
+    return;
+  }
+  if (request !== groupRequest || !groupDialog.open) return;
+  const known = new Set(options.map(g => g.id));
+  for (const id of previous || []) {
+    if (!known.has(id)) options.push({id, name: 'Unavailable', usable: false});
+  }
+  const chosen = new Set(previous || known);
+  const boxes = new Map();
+  function preview() {
+    const best = options.find(g => g.usable && chosen.has(g.id));
+    const keep = lane && (all.checked || chosen.has(lane.group_id));
+    save.disabled = !best && !keep;
+    status.className = save.disabled ? 'warn' : 'muted';
+    if (!chosen.size && !all.checked) status.textContent = 'Select at least one group.';
+    else if (keep && !best) status.textContent = 'No usable groups right now. Your current group will stay assigned.';
+    else if (keep) status.textContent = `Stays on ${lane.group_name} (#${lane.group_id}).`;
+    else if (!best) status.textContent = 'No selected group is usable right now. Choose another group.';
+    else status.textContent = `${lane ? 'Moves to' : 'Starts on'} ${best.name} (#${best.id}) · ${multiplier(best.rate)} · ≈ ¥${best.cost_per_typical_request.toPrecision(3)} per typical request`;
+    save.textContent = lane ? (keep || !best ? 'Save changes' : 'Save and move') : 'Use selection';
+    return best;
+  }
+  for (const g of options) {
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = chosen.has(g.id);
+    box.setAttribute('aria-label', `${g.name} #${g.id}`);
+    boxes.set(g.id, box);
+    box.onchange = () => {
+      all.checked = false;
+      if (box.checked) chosen.add(g.id); else chosen.delete(g.id);
+      preview();
+    };
+    const label = document.createElement('label');
+    const detail = document.createElement('div');
+    const title = element('div', '', 'row');
+    title.append(element('strong', g.name), element('span', `#${g.id}`, 'muted'));
+    if (g.rate != null) title.append(element('span', multiplier(g.rate), 'badge'));
+    if (g.id === lane?.group_id) title.append(element('span', 'Current', 'badge ok'));
+    if (!g.usable) title.append(element('span', 'Unavailable', 'badge warn'));
+    detail.append(title);
+    if (g.description) detail.append(element('small', g.description));
+    if (g.rate != null) detail.append(element('small', `${g.health || 'Health unknown'} · ${pct(g.cache_rate)} cache · ≈ ¥${g.cost_per_typical_request.toPrecision(3)} per typical request`));
+    label.append(box, detail);
+    list.append(label);
+  }
+  all.disabled = false;
+  all.onchange = () => {
+    if (all.checked) {
+      chosen.clear();
+      for (const [id, box] of boxes) {
+        box.checked = known.has(id);
+        if (box.checked) chosen.add(id);
+      }
+    }
+    preview();
+  };
+  preview();
+  save.onclick = async () => {
+    const ids = [...chosen];
+    const best = preview();
+    if (!lane) {
+      if (all.checked) groupDrafts.delete(model);
+      else groupDrafts.set(model, {ids, best});
+      selected.add(model);
+      groupDialog.close();
+      renderCatalog();
+      return;
+    }
+    const policy = all.checked ? {all: true} : {allowed_groups: ids};
+    const target = all.checked || chosen.has(lane.group_id) ? lane.group_id : best.id;
+    groupDialog.oncancel = event => event.preventDefault();
+    groupDialog.inert = true;
+    status.textContent = 'Saving groups…';
+    let result;
+    try { result = await call('POST', MGMT + '/groups', {model, from_group: lane.group_id, to_group: target, ...policy}); }
+    catch (error) {
+      status.className = 'bad';
+      status.textContent = 'Changes not saved. ' + error.message;
+      if (error.needsSync) {
+        const sync = element('button', 'Sync prices to OMC');
+        sync.onclick = async () => {
+          groupDialog.inert = true;
+          groupDialog.oncancel = event => event.preventDefault();
+          status.className = 'muted';
+          status.textContent = 'Syncing prices…';
+          try { await syncPrices(); preview(); }
+          catch (e) { status.className = 'bad'; status.textContent = e.message; }
+          finally { groupDialog.inert = false; groupDialog.oncancel = null; }
+        };
+        status.append(' ', sync);
+      }
+      return;
+    } finally {
+      groupDialog.inert = false;
+      groupDialog.oncancel = null;
+    }
+    groupDialog.close();
+    await act('Refreshing groups…', async () => {
+      if (result.moved && state.naming === 'stable') await syncPrices();
+      return result.moved ? `${model} moved to group ${result.group_id}.` : `Saved allowed groups for ${model}.`;
+    });
+  };
 }
 
 async function call(method, path, body) {
   const res = await fetch(path, { method, credentials: "same-origin", headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
   const text = await res.text();
   let data; try { data = JSON.parse(text); } catch { data = text; }
-  if (!res.ok) throw new Error((data && data.error) || (data && data.message) || ("HTTP " + res.status));
+  if (!res.ok) {
+    const error = new Error(data?.error || data?.message || `HTTP ${res.status}`);
+    error.needsSync = data?.needs_sync === true;
+    throw error;
+  }
   return data;
 }
 
@@ -529,7 +712,7 @@ function reviewSelection(enabled) {
   firstPage();
 }
 $('selected').onclick = () => reviewSelection($('selected').getAttribute('aria-pressed') !== 'true');
-$('clear').onclick = () => { selected.clear(); reviewSelection(false); };
+$('clear').onclick = () => { selected.clear(); groupDrafts.clear(); reviewSelection(false); };
 function turnPage(delta) {
   page += delta;
   renderCatalog();
@@ -539,7 +722,8 @@ $('prev').onclick = () => turnPage(-1);
 $('next').onclick = () => turnPage(1);
 $('add').onclick = () => act('Adding models…', async () => {
   const add = [...selected];
-  const result = await call('POST', MGMT + '/lanes', { add });
+  const allowed_groups = Object.fromEntries(add.filter(m => groupDrafts.has(m)).map(m => [m, groupDrafts.get(m).ids]));
+  const result = await call('POST', MGMT + '/lanes', { add, allowed_groups });
   const failures = [];
   for (const model of add) {
     if (result[model]?.startsWith('on group ')) selected.delete(model);

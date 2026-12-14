@@ -48,10 +48,13 @@ func syncAccountModels() error {
 
 // addLane creates a key for a model on its cheapest usable group and saves the
 // lane. An existing lane for the model is left alone.
-func addLane(model string) (credential, error) {
+func addLane(model string, allowed groupList) (credential, error) {
 	laneMu.Lock()
 	defer laneMu.Unlock()
 	if l, ok := laneFor(model); ok {
+		if allowed != nil {
+			return credential{}, errors.New("model already active; edit its allowed groups in Active models")
+		}
 		return l, nil
 	}
 	a, _, ok := currentAccount()
@@ -62,12 +65,14 @@ func addLane(model string) (credential, error) {
 	if err != nil {
 		return credential{}, err
 	}
-	cands := cat.candidates(model)
-	if len(cands) == 0 {
-		return credential{}, fmt.Errorf("no usable Kedaya group serves %s", model)
+	if err := allowed.validate(cat, model, nil); err != nil {
+		return credential{}, err
 	}
-	best := cands[0]
-	k, err := a.createKey("omc "+model, best.Group.ID)
+	best, err := allowed.best(cat, model)
+	if err != nil {
+		return credential{}, err
+	}
+	k, err := a.createKey("omc "+model, best.ID)
 	if err != nil {
 		if isForbidden(err) {
 			return credential{}, errors.New("the personal key cannot create inference keys; enable key write on https://kedaya.ai/profile")
@@ -75,7 +80,7 @@ func addLane(model string) (credential, error) {
 		return credential{}, err
 	}
 	lane := credential{Type: provider, Kind: "lane", Model: model, Secret: k.Key, KeyID: k.ID,
-		GroupID: best.Group.ID, GroupName: best.Group.Name, Platform: best.Group.Platform, BoundAt: time.Now().UTC()}
+		GroupID: best.ID, GroupName: best.Name, Platform: best.Platform, AllowedGroups: allowed, BoundAt: time.Now().UTC()}
 	if err := saveCredential(lane); err != nil {
 		// The key exists at Kedaya but CPA could not keep it; do not leak it.
 		_ = a.deleteKey(k.ID)
@@ -120,9 +125,6 @@ func moveLane(model string, to int64, reason string, automatic bool) (credential
 	if !ok {
 		return credential{}, fmt.Errorf("no lane for %s", model)
 	}
-	if lane.GroupID == to {
-		return lane, nil
-	}
 	a, _, ok := currentAccount()
 	if !ok {
 		return credential{}, errors.New("not signed in")
@@ -131,9 +133,30 @@ func moveLane(model string, to int64, reason string, automatic bool) (credential
 	if err != nil {
 		return credential{}, err
 	}
-	g, _, ok := cat.model(to, model)
-	if !ok {
-		return credential{}, fmt.Errorf("group %d does not serve %s", to, model)
+	return rebindLocked(a, cat, lane, to, reason, automatic)
+}
+
+type priceSyncRequired struct{ reason string }
+
+func (e priceSyncRequired) Error() string { return e.reason }
+
+// The destination and the policy are saved together under laneMu.
+func rebindLocked(a account, cat catalog, lane credential, to int64, reason string, automatic bool) (credential, error) {
+	model := lane.Model
+	if !lane.AllowedGroups.allows(to) {
+		return credential{}, fmt.Errorf("group %d is not allowed for %s", to, model)
+	}
+	if lane.GroupID == to {
+		return lane, nil
+	}
+	g, m, ok := cat.model(to, model)
+	if !ok || !cat.usable(g, m) {
+		return credential{}, fmt.Errorf("group %d is unavailable for %s", to, model)
+	}
+	if cfg := getConfig(); cfg.Naming == namingRouted {
+		if why := movePriceGap(cat, lane, to, cfg, loadState()); why != "" {
+			return credential{}, priceSyncRequired{why}
+		}
 	}
 	if _, err := a.moveKey(lane.KeyID, to); err != nil {
 		return credential{}, err
@@ -162,24 +185,38 @@ func moveLane(model string, to int64, reason string, automatic bool) (credential
 // on, after a move whose save failed or a change made on kedaya.ai.
 func reconcile(a account, cat catalog, lane credential) credential {
 	k, err := a.getKey(lane.KeyID)
-	if err != nil || k.GroupID == 0 || k.GroupID == lane.GroupID {
-		return lane
-	}
 	laneMu.Lock()
 	defer laneMu.Unlock()
 	current, ok := laneFor(lane.Model)
-	if !ok || current.GroupID == k.GroupID {
+	if !ok {
+		return credential{}
+	}
+	// Discard a remote read that overlapped a move or key replacement.
+	if err != nil || k.GroupID == 0 || current.KeyID != lane.KeyID || !current.BoundAt.Equal(lane.BoundAt) {
+		return current
+	}
+	if current.GroupID == k.GroupID {
+		if current.pendingSave {
+			current.pendingSave = false
+			if err := saveCredential(current); err != nil {
+				current.pendingSave = true
+				log.Printf("kedaya: retry saving %s: %v", current.Model, err)
+			}
+		}
 		return current
 	}
 	g := cat.Groups[k.GroupID]
 	from := current.GroupID
+	current.pendingSave = false
 	current.GroupID, current.GroupName, current.Platform, current.BoundAt = k.GroupID, g.Name, g.Platform, time.Now().UTC()
 	if err := saveCredential(current); err != nil {
 		log.Printf("kedaya: %s: Kedaya bills group %d, local says %d, and saving the correction failed: %v", lane.Model, k.GroupID, from, err)
-		return lane
+		current.pendingSave = true
+		remember(current)
+		return current
 	}
 	_ = updateState(func(s *pluginState) {
-		s.Moves = append(s.Moves, moveRecord{At: time.Now().UTC(), Model: lane.Model, KeyID: lane.KeyID, FromGroup: from, ToGroup: k.GroupID, Reason: "adopted the group Kedaya reports for the key", Automatic: true})
+		s.Moves = append(s.Moves, moveRecord{At: time.Now().UTC(), Model: current.Model, KeyID: current.KeyID, FromGroup: from, ToGroup: k.GroupID, Reason: "adopted the group Kedaya reports for the key", Automatic: true})
 	})
 	log.Printf("kedaya: %s: adopted group %d that Kedaya reports for key %d (was %d)", lane.Model, k.GroupID, lane.KeyID, from)
 	return current
@@ -239,7 +276,7 @@ type decision struct {
 func decide(lane credential, cat catalog, seen observation, history map[int64]observation, cfg config, now time.Time) decision {
 	d := decision{Model: lane.Model, Group: lane.GroupID, Seen: seen}
 	g, m, served := cat.model(lane.GroupID, lane.Model)
-	usable := served && cat.usable(g, m)
+	usable := lane.AllowedGroups.allows(lane.GroupID) && served && cat.usable(g, m)
 	d.HitRate, d.HitSource = cat.cacheRate(lane.GroupID), "group monitor"
 	if seen.Requests >= cfg.MinSamples {
 		d.HitRate, d.HitSource = seen.HitRate, fmt.Sprintf("own %d requests", seen.Requests)
@@ -251,7 +288,7 @@ func decide(lane credential, cat catalog, seen observation, history map[int64]ob
 	var best *candidate
 	bestSource := ""
 	for _, c := range cat.candidates(lane.Model) {
-		if c.Group.ID == lane.GroupID {
+		if c.Group.ID == lane.GroupID || !lane.AllowedGroups.allows(c.Group.ID) {
 			continue
 		}
 		source := "group monitor"
@@ -265,11 +302,13 @@ func decide(lane credential, cat catalog, seen observation, history map[int64]ob
 		}
 	}
 	if best == nil {
-		d.Reason = "no other usable group serves this model"
+		d.Reason = "no other allowed group is usable for this model"
 		return d
 	}
 	d.Best, d.BestCost = best.Group.ID, best.Cost
 	switch {
+	case !lane.AllowedGroups.allows(lane.GroupID):
+		d.Move, d.Reason = true, fmt.Sprintf("group %d is outside the allowed groups", lane.GroupID)
 	case !usable:
 		d.Move, d.Reason = true, fmt.Sprintf("group %d is no longer usable (%s)", lane.GroupID, cat.Health[lane.GroupID].Health.Overall)
 	case best.Cost >= d.CurrentCost*(1-cfg.MoveMargin):
@@ -303,6 +342,9 @@ func runMonitor(apply bool) ([]decision, error) {
 	var out []decision
 	for _, lane := range allLanes() {
 		lane = reconcile(a, cat, lane)
+		if lane.Model == "" {
+			continue
+		}
 		rows, err := a.usage(lane.KeyID, 100)
 		if err != nil {
 			rows = nil

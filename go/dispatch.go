@@ -264,7 +264,7 @@ func routeModel(req pluginapi.ModelRouteRequest) pluginapi.ModelRouteResponse {
 		return pluginapi.ModelRouteResponse{}
 	}
 	lane, ok := laneFor(name)
-	if !ok {
+	if !ok || !lane.AllowedGroups.allows(lane.GroupID) {
 		return pluginapi.ModelRouteResponse{}
 	}
 	return pluginapi.ModelRouteResponse{
