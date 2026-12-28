@@ -81,11 +81,15 @@ func setGroups(change groupChange) (credential, bool, error) {
 	if change.To != target {
 		return credential{}, false, errors.New("destination changed; reopen the group picker to review it")
 	}
+	oldAllowed := lane.AllowedGroups
 	lane.AllowedGroups = ids
 	if target == lane.GroupID {
 		return lane, false, saveCredential(lane)
 	}
 	moved, err := rebindLocked(a, cat, lane, target, "changed allowed groups", false)
+	if _, needsSync := err.(priceSyncRequired); needsSync && !oldAllowed.allows(target) {
+		return credential{}, false, fmt.Errorf("group %d is not published in OMC yet; keep group %d checked while adding group %d, click Sync prices to OMC, then remove group %d", target, lane.GroupID, target, lane.GroupID)
+	}
 	return moved, err == nil, err
 }
 

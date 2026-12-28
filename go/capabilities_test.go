@@ -52,6 +52,17 @@ func TestKedayaCapabilityRegistration(t *testing.T) {
 	lane.AllowedGroups = groupList{99}
 	remember(lane)
 	check(acct, stablePrefix+m.Name, 1_000_000, 384_000)
+	rawLane, err := json.Marshal(lane)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := modelsForAuth(pluginapi.AuthModelRequest{StorageJSON: rawLane})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Models) != 1 || res.Models[0].ID != "kd-99/"+m.Name {
+		t.Fatalf("restricted lane published %+v, want only kd-99", res.Models)
+	}
 	m.MaxOutputTokens = 0
 	cat.Groups[99] = group(99, 1, m)
 	check(acct, stablePrefix+m.Name, 1_000_000, 0)

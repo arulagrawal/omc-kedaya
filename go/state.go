@@ -111,17 +111,20 @@ func groupModel(groupID int64, model string) string {
 }
 
 // publishedModels are the ids a lane registers with CPA. In routed naming
-// that is the group model of every group that can bill the lane's model,
-// healthy or not today: OMC prices only models in CPA's catalog, so a move to
-// any of them, including one that recovers later, lands on a name the last
-// price sync already priced.
+// that is the group model of every allowed group that can bill the lane's
+// model, healthy or not today: OMC prices only models in CPA's catalog, so a
+// move to any of them, including one that recovers later, lands on a name the
+// last price sync already priced.
 func (cat catalog) publishedModels(c credential, naming string) []string {
 	if naming == namingStable {
 		return []string{stablePrefix + c.Model}
 	}
-	out := []string{groupModel(c.GroupID, c.Model)}
+	var out []string
+	if c.AllowedGroups.allows(c.GroupID) {
+		out = append(out, groupModel(c.GroupID, c.Model))
+	}
 	for _, id := range cat.billableGroups(c.Model) {
-		if id != c.GroupID {
+		if id != c.GroupID && c.AllowedGroups.allows(id) {
 			out = append(out, groupModel(id, c.Model))
 		}
 	}

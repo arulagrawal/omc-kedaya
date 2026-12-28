@@ -107,3 +107,90 @@ func TestExcludedBindingStopsExecution(t *testing.T) {
 		}
 	}
 }
+
+func TestPublishedModelsRespectAllowedGroups(t *testing.T) {
+	m := haiku()
+	cat := catalog{ReadAt: time.Now(), Groups: map[int64]plazaGroup{
+		10:  group(10, .05, m),
+		53:  group(53, .8, m),
+		97:  group(97, .9, m),
+		106: group(106, 1.0, m),
+		127: group(127, 1.2, m),
+		301: group(301, 1.5, m),
+	}}
+	oldCat, oldAccount := catalogCache.value, registry.account
+	t.Cleanup(func() {
+		forgetLane(m.Name)
+		catalogCache.value, registry.account = oldCat, oldAccount
+	})
+	catalogCache.value = cat
+	remember(credential{Type: provider, Kind: "account", PersonalKey: "uak_test"})
+
+	modelIDs := func(lane credential) []string {
+		t.Helper()
+		raw, err := json.Marshal(lane)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := modelsForAuth(pluginapi.AuthModelRequest{StorageJSON: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, info := range res.Models {
+			out = append(out, info.ID)
+		}
+		return out
+	}
+
+	lane := credential{Type: provider, Kind: "lane", Model: m.Name, Secret: "sk-test", GroupID: 127, AllowedGroups: groupList{127}}
+	remember(lane)
+	if got := modelIDs(lane); len(got) != 1 || got[0] != "kd-127/"+m.Name {
+		t.Fatalf("pinned lane published %v, want only kd-127", got)
+	}
+
+	lane.AllowedGroups = groupList{53, 127}
+	remember(lane)
+	if got := modelIDs(lane); len(got) != 2 || got[0] != "kd-127/"+m.Name || got[1] != "kd-53/"+m.Name {
+		t.Fatalf("subset lane published %v, want kd-127 and kd-53", got)
+	}
+
+	lane.AllowedGroups = groupList{53}
+	remember(lane)
+	if got := modelIDs(lane); len(got) != 1 || got[0] != "kd-53/"+m.Name {
+		t.Fatalf("excluded current group published %v, want only kd-53", got)
+	}
+
+	lane.AllowedGroups = nil
+	remember(lane)
+	if got := modelIDs(lane); len(got) != 6 || got[0] != "kd-127/"+m.Name {
+		t.Fatalf("all-groups lane published %v, want 6 starting with kd-127", got)
+	}
+}
+
+func TestSetGroupsDisjointUnpricedGuidesTwoStepSync(t *testing.T) {
+	m := haiku()
+	oldDir, oldCat, oldAccount := registry.authDir, catalogCache.value, registry.account
+	t.Cleanup(func() {
+		registry.authDir, catalogCache.value, registry.account = oldDir, oldCat, oldAccount
+		forgetLane(m.Name)
+	})
+	setAuthDir(t.TempDir())
+	catalogCache.value = catalog{ReadAt: time.Now(), Groups: map[int64]plazaGroup{
+		127: group(127, 1.0, m),
+		53:  group(53, .8, m),
+	}}
+	remember(credential{Type: provider, Kind: "account", PersonalKey: "uak_test"})
+	remember(credential{Type: provider, Kind: "lane", Model: m.Name, Secret: "sk-test", GroupID: 127, AllowedGroups: groupList{127}})
+
+	_, moved, err := setGroups(groupChange{Model: m.Name, From: 127, To: 53, Allowed: groupList{53}})
+	if moved || err == nil {
+		t.Fatalf("expected unpriced disjoint move to fail, got moved=%v err=%v", moved, err)
+	}
+	if _, needsSync := err.(priceSyncRequired); needsSync {
+		t.Fatalf("disjoint unpriced group cannot be synced from dialog; got priceSyncRequired: %v", err)
+	}
+	if !strings.Contains(err.Error(), "127") || !strings.Contains(err.Error(), "53") {
+		t.Fatalf("expected actionable guidance naming both groups, got: %v", err)
+	}
+}
